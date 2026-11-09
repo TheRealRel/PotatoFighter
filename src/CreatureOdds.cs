@@ -27,6 +27,7 @@ namespace PotatoFighter
                 Creatures.Chances(biome, vanillaStars, out float first, out float next, out int most, out int behind);
                 lines.Add($"[Odds] {(vanillaStars ? "Creatures" : "Creatures the game never stars (Lox, Deathsquito...)")}: {behind} behind, first star {first:P0}, each next {next:P0}, most {most}: {Spread(first, next, most)}");
             }
+            lines.Add($"[Odds] Champions {(Plugin.ChampionsOn.Value ? "on" : "off")}: {0.01f * Plugin.ChampionChance.Value / 100f * Champions.RateOverride:P2} of fresh monster spawns (pf_rate x{Champions.RateOverride:0.##}), none within 250 m of another; effects on screen {(Plugin.ChampionEffects.Value ? "on" : "off")}");
             lines.Add($"[Odds] Modifier by stars: {string.Join(", ", Enumerable.Range(1, 5).Select(s => $"{s}: {Creatures.ModifierChance(s):P0}"))}");
             lines.Add($"[Odds] Health and damage by stars: {string.Join(", ", Enumerable.Range(0, 6).Select(s => $"{s}: x{Creatures.HealthFactor(s + 1):0.##}/x{Creatures.DamageFactor(s):0.##}"))}");
             var near = Character.GetAllCharacters().Where(c => c && !c.IsPlayer() && Vector3.Distance(c.transform.position, player.transform.position) < 100f).ToList();
@@ -34,7 +35,8 @@ namespace PotatoFighter
             foreach (var c in near.OrderByDescending(c => c.GetLevel()))
             {
                 var modifier = Creatures.Get(c);
-                lines.Add($"[Odds]   {Utils.GetPrefabName(c.gameObject)}: {c.GetLevel() - 1} stars{(modifier != Creatures.Modifier.None ? ", " + modifier : "")}, health {c.GetHealth():0}/{c.GetMaxHealth():0} (base {c.GetMaxHealthBase():0}), roll {Creatures.RollOf(c)}{(c.IsTamed() ? ", tamed" : "")}{(c.IsBoss() ? ", boss" : "")}");
+                var element = Champions.Get(c);
+                lines.Add($"[Odds]   {Utils.GetPrefabName(c.gameObject)}{(element != Champions.Element.None ? $" (champion {Champions.NameOf(c)}, {Champions.ElementNames[(int)element]})" : "")}: {c.GetLevel() - 1} stars{(modifier != Creatures.Modifier.None ? ", " + modifier : "")}, health {c.GetHealth():0}/{c.GetMaxHealth():0} (base {c.GetMaxHealthBase():0}), roll {Creatures.RollOf(c)}{(c.IsTamed() ? ", tamed" : "")}{(c.IsBoss() ? ", boss" : "")}");
             }
             foreach (var line in lines)
             {
@@ -89,6 +91,85 @@ namespace PotatoFighter
             }
             context.AddString(text);
             Plugin.Log.LogInfo(text);
+        }
+    }
+}
+
+namespace PotatoFighter
+{
+    // TEST ONLY: pf_champion [creature] [element] makes a champion 12 m in front of you (default Greydwarf, random element).
+    internal class ChampionCommand : Jotunn.Entities.ConsoleCommand
+    {
+        public override string Name => "pf_champion";
+        public override string Help => "PotatoFighter test: pf_champion [creature] [fire|frost|lightning|smoke|spirit|poison] = a champion 12 m in front of you";
+        internal static readonly System.Collections.Generic.List<ZDOID> Made = new System.Collections.Generic.List<ZDOID>();
+
+        public override void Run(string[] args, Terminal context)
+        {
+            var player = Player.m_localPlayer;
+            string prefabName = args.Length > 0 ? args[0] : "Greydwarf";
+            var prefab = ZNetScene.instance ? ZNetScene.instance.GetPrefab(prefabName) : null;
+            if (!player || !prefab || !prefab.GetComponent<Character>()) { Say(context, $"[Champion] pf_champion: no creature called {prefabName}"); return; }
+            var element = Champions.Element.None;
+            if (args.Length > 1)
+            {
+                int index = System.Array.FindIndex(Champions.ElementNames, n => n.Length > 0 && n.Equals(args[1], System.StringComparison.OrdinalIgnoreCase));
+                if (index < 0) { Say(context, $"[Champion] pf_champion: no element called {args[1]} (fire, frost, lightning, smoke, spirit, poison)"); return; }
+                element = (Champions.Element)index;
+            }
+            var forward = player.transform.forward; forward.y = 0f;
+            var spot = player.transform.position + forward.normalized * 12f + Vector3.up;
+            var c = Object.Instantiate(prefab, spot, Quaternion.LookRotation(-forward)).GetComponent<Character>();
+            Creatures.MarkRolled(c);
+            Creatures.Chances(Heightmap.FindBiome(spot), true, out _, out _, out int most, out _);
+            Champions.Make(c, Mathf.Max(most, 2), element);
+            var zdo = Creatures.Zdo(c);
+            if (zdo != null) Made.Add(zdo.m_uid);
+            Say(context, $"[Champion] pf_champion: {Champions.NameOf(c)} ({prefabName}, {Champions.ElementNames[(int)Champions.Get(c)]}, {c.GetLevel() - 1} stars, {Creatures.Get(c)}) 12 m in front of you");
+        }
+
+        internal static void Say(Terminal context, string text)
+        {
+            context.AddString(text);
+            Plugin.Log.LogInfo(text);
+        }
+    }
+
+    // TEST ONLY: pf_rate <x> multiplies the champion chance for this session (pf_rate 1: normal).
+    internal class ChampionRate : Jotunn.Entities.ConsoleCommand
+    {
+        public override string Name => "pf_rate";
+        public override string Help => "PotatoFighter test: pf_rate <x> = champion chance times x for this session (pf_rate 1: normal)";
+
+        public override void Run(string[] args, Terminal context)
+        {
+            if (args.Length > 0 && float.TryParse(args[0], System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out float x) && x >= 0f && x <= 100f)
+                Champions.RateOverride = x;
+            ChampionCommand.Say(context, $"[Champion] pf_rate x{Champions.RateOverride:0.##}: {0.01f * Plugin.ChampionChance.Value / 100f * Champions.RateOverride:P2} of fresh monster spawns become champions (0 to 100)");
+        }
+    }
+
+    // TEST ONLY: pf_clear removes the champions pf_champion made (those still loaded).
+    internal class ChampionClear : Jotunn.Entities.ConsoleCommand
+    {
+        public override string Name => "pf_clear";
+        public override string Help => "PotatoFighter test: pf_clear = remove the champions pf_champion made";
+
+        public override void Run(string[] args, Terminal context)
+        {
+            int removed = 0;
+            foreach (var id in ChampionCommand.Made)
+            {
+                var view = ZNetScene.instance ? ZNetScene.instance.FindInstance(id) : null;
+                if (view && view.GetComponent<ZNetView>() is ZNetView nv && nv.IsValid())
+                {
+                    nv.ClaimOwnership();
+                    ZNetScene.instance.Destroy(view);
+                    removed++;
+                }
+            }
+            ChampionCommand.Made.Clear();
+            ChampionCommand.Say(context, $"[Champion] pf_clear: removed {removed} test champion(s)");
         }
     }
 }

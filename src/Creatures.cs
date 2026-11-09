@@ -38,6 +38,15 @@ namespace PotatoFighter
         internal static int MaxLevel => 1 + Plugin.CreatureMaxStars.Value;
 
         internal static ZDO Zdo(Character c) => c ? View(c)?.GetZDO() : null;
+
+        // A creature made on purpose (pf_champion) skips the roll.
+        internal static void MarkRolled(Character c)
+        {
+            var zdo = Zdo(c);
+            if (zdo == null) return;
+            zdo.Set(RolledKey, true);
+            zdo.Set(VersionKey, RollVersion);
+        }
         internal static Modifier Get(Character c) => (Modifier)(Zdo(c)?.GetInt(ModKey) ?? 0);
         // For pf_odds: "new" (rolled with today's odds), "1.1.0" (waiting for its one re-roll) or "game" (never rolled).
         internal static string RollOf(Character c) =>
@@ -95,6 +104,8 @@ namespace PotatoFighter
             if (fresh)
             {
                 if (zdo.GetInt(ModKey) == 0) Assign(c, RollModifier(c, now - 1));
+                Chances(c, out _, out _, out int mostHere, out _);
+                Champions.TryMake(c, mostHere);
             }
             else
             {
@@ -227,10 +238,14 @@ namespace PotatoFighter
         internal static float ModifierChance(int stars) =>
             stars < 2 ? 0f : Mathf.Min(0.95f, (0.20f + 0.10f * (stars - 2)) * Plugin.CreatureModifierChance.Value / 100f);
 
-        private static Modifier RollModifier(Character c, int stars)
+        private static Modifier RollModifier(Character c, int stars) =>
+            UnityEngine.Random.value >= ModifierChance(stars) ? Modifier.None : PickModifier(c, true);
+
+        // One modifier at random (champions: never Splitting); big creatures never get Armored.
+        internal static Modifier PickModifier(Character c, bool allowSplitting)
         {
-            if (UnityEngine.Random.value >= ModifierChance(stars)) return Modifier.None;
-            var options = new List<Modifier> { Modifier.Quick, Modifier.Fierce, Modifier.Regenerating, Modifier.Splitting };
+            var options = new List<Modifier> { Modifier.Quick, Modifier.Fierce, Modifier.Regenerating };
+            if (allowSplitting) options.Add(Modifier.Splitting);
             if (c.m_health < ArmoredMaxBaseHealth) options.Add(Modifier.Armored);
             return options[UnityEngine.Random.Range(0, options.Count)];
         }
@@ -269,6 +284,7 @@ namespace PotatoFighter
             private static void Prefix(Character __instance, HitData hit)
             {
                 if (!On || hit == null) return;
+                Champions.OnHit(hit);
                 if (Get(__instance) == Modifier.Armored) hit.ApplyModifier(0.65f);
                 var attacker = hit.GetAttacker();
                 if (attacker && Get(attacker) == Modifier.Fierce) hit.ApplyModifier(1.3f);
@@ -387,6 +403,7 @@ namespace PotatoFighter
                 {
                     if (!c || c.IsPlayer()) continue;
                     Apply(c);   // also undoes a speed when the owner's re-roll took a modifier away
+                    Champions.Attach(c);
                     var modifier = Get(c);
                     if (modifier == Modifier.None) continue;
                     // Regenerating: 1% of its health a second (at least 1), on the owner.

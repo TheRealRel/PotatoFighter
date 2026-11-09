@@ -43,7 +43,8 @@ namespace PotatoFighter
         internal static ConfigEntry<Color> BeamColor;
         internal static ConfigEntry<int> ExplosionSize;
         internal static ConfigEntry<bool> RecallStamina, CreatureLevels;
-        internal static ConfigEntry<int> CreatureMaxStars, CreatureStarChance, CreatureModifierChance, OffspringModifierChance;
+        internal static ConfigEntry<int> CreatureMaxStars, CreatureStarChance, CreatureModifierChance, OffspringModifierChance, ChampionChance;
+        internal static ConfigEntry<bool> ChampionsOn, ChampionEffects;
         internal const float RecallStaminaCost = 15f;   // at skill 0; less with skill, free at 100
 
         private void Awake()
@@ -85,20 +86,26 @@ namespace PotatoFighter
                 new ConfigDescription("How likely a creature with 2 or more stars spawns with a modifier, in percent of the normal chance (20% at 2 stars, 10% more each star, 50% at 5). 0: no modifiers. Set by the server.", new AcceptableValueRange<int>(0, 300), serverSet));
             OffspringModifierChance = Config.Bind(CreatureSection, "Offspring modifier chance", 50,
                 new ConfigDescription("Chance in percent that a newborn keeps its parent's modifier. A youngster always keeps its own when it grows up. Set by the server.", new AcceptableValueRange<int>(0, 100), serverSet));
+            ChampionsOn = Config.Bind(CreatureSection, "Champions", true,
+                new ConfigDescription("Now and then a freshly spawned monster becomes a champion: a name over its head, 3 to 5 stars, a modifier, and one of six elements (fire, frost, lightning, smoke, spirit, poison) that it wears, fights with (part of each hit is that element's damage) and resists. Its trophy always drops and its other drops are tripled. Needs Creature levels. Set by the server.", null, serverSet));
+            ChampionChance = Config.Bind(CreatureSection, "Champion chance", 100,
+                new ConfigDescription("How often a monster spawns as a champion, in percent of the normal chance (about 1 spawn in 100, never two champions within 250 m). 0: no champions. Set by the server.", new AcceptableValueRange<int>(0, 500), serverSet));
+            ChampionEffects = Config.Bind(CreatureSection, "Champion effects", true,
+                "Show champions' flames, frost, sparks and smoke on your screen. Off saves a little frame time; champions still fight with their element.");
             if (!hadCancel) CarryOverFromTweaks();
 
             harmony = new Harmony(Id);
             var nested = typeof(Recall).GetNestedTypes(AccessTools.all).Concat(typeof(Flight).GetNestedTypes(AccessTools.all))
                 .Concat(typeof(AttackCancel).GetNestedTypes(AccessTools.all)).Concat(typeof(FastSwap).GetNestedTypes(AccessTools.all)).Concat(typeof(EpicLootThrowable).GetNestedTypes(AccessTools.all)).Concat(typeof(KrakenAxe).GetNestedTypes(AccessTools.all)).Concat(typeof(CrossbowLoad).GetNestedTypes(AccessTools.all));
             if (Creatures.StandAside) Log.LogWarning("StarLevelSystem or Creature Level and Loot Control is installed, so PotatoFighter's creature levels stay off. Remove it to use them.");
-            else nested = nested.Concat(typeof(Creatures).GetNestedTypes(AccessTools.all)).Concat(typeof(CreatureHud).GetNestedTypes(AccessTools.all));
+            else nested = nested.Concat(typeof(Creatures).GetNestedTypes(AccessTools.all)).Concat(typeof(CreatureHud).GetNestedTypes(AccessTools.all)).Concat(typeof(Champions).GetNestedTypes(AccessTools.all));
             foreach (var type in nested) Patch(type);
             foreach (var type in new[] { typeof(Probe), typeof(BowRelease), typeof(QueuedBowRelease), typeof(TripleShotCancel) }) Patch(type);
             // Epic Loot may have set its effect list up before this patch was in place.
             try { EpicLootThrowable.NoThrowableRoll.Exclude(); } catch (Exception e) { Log.LogWarning($"Couldn't keep Throwable off the Kraken Axe: {e.Message}"); }
             gameObject.AddComponent<Recall>();
             if (!Creatures.StandAside) gameObject.AddComponent<Creatures.Ticker>();
-            if (Creatures.Diagnostics && !Creatures.StandAside) { Jotunn.Managers.CommandManager.Instance.AddConsoleCommand(new CreatureOdds()); Jotunn.Managers.CommandManager.Instance.AddConsoleCommand(new CreatureProgress()); }
+            if (Creatures.Diagnostics && !Creatures.StandAside) { foreach (var command in new Jotunn.Entities.ConsoleCommand[] { new CreatureOdds(), new CreatureProgress(), new ChampionCommand(), new ChampionRate(), new ChampionClear() }) Jotunn.Managers.CommandManager.Instance.AddConsoleCommand(command); }
             Assets.Dir = Path.Combine(Path.GetDirectoryName(Info.Location), "assets");
             KrakenAxe.Register();
         }

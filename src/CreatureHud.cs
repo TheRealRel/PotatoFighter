@@ -51,7 +51,12 @@ namespace PotatoFighter
                         shown[hud] = stars;
                         ShowExtraStars(level3, Mathf.Max(stars, 2));
                     }
-                    if (modifier != Creatures.Modifier.None && Name.GetValue(hud) is TMP_Text name && !name.text.StartsWith("<color="))
+                    var element = Champions.Get(c);
+                    if (element != Champions.Element.None && Name.GetValue(hud) is TMP_Text champion && !champion.text.StartsWith("<color="))
+                        // A champion: its name in its element's colour, the modifier after it in the modifier's colour.
+                        champion.text = $"<color=#{ColorUtility.ToHtmlStringRGB(Champions.Colors[(int)element])}>{champion.text}</color>" +
+                            (modifier != Creatures.Modifier.None ? $" <color=#{ColorUtility.ToHtmlStringRGB(ModifierColors[(int)modifier])}><size=85%>{Creatures.Names[(int)modifier]}</size></color>" : "");
+                    else if (modifier != Creatures.Modifier.None && Name.GetValue(hud) is TMP_Text name && !name.text.StartsWith("<color="))
                         name.text = $"<color=#{ColorUtility.ToHtmlStringRGB(ModifierColors[(int)modifier])}>{Creatures.Names[(int)modifier]} {name.text}</color>";
                 }
             }

@@ -1,0 +1,276 @@
+// PotatoFighter - champions (Valheim): a rare fresh spawn becomes a named champion with more stars, a modifier and one of
+// six elements (the user's choice, 2026-11-08: fire, frost, lightning, smoke, spirit, poison; random). The element is worn
+// as the game's own status effect look (the flames, frost, sparks or smoke the game puts on a burning, frozen or shocked
+// creature), part of each hit becomes that element's damage (so the game's own burning, frost, lightning, poison and
+// spirit effects follow), and the champion resists its own element. Its trophy always drops and its drops are tripled.
+using System.Collections.Generic;
+using System.Linq;
+using HarmonyLib;
+using UnityEngine;
+
+namespace PotatoFighter
+{
+    internal static class Champions
+    {
+        internal enum Element { None, Fire, Frost, Lightning, Smoke, Spirit, Poison }
+        internal static readonly string[] ElementNames = { "", "fire", "frost", "lightning", "smoke", "spirit", "poison" };
+
+        // ZDO key: the champion's element (0: not a champion). Its name goes in the game's own hover-name key, which every
+        // player's game already shows.
+        internal static readonly int Key = "PotatoFighter_Champion".GetStableHashCode();
+
+        private const float BaseChance = 0.01f, Spacing = 250f, Growth = 1.25f, ElementShare = 0.3f, DungeonHeight = 4500f;
+        internal static float RateOverride = 1f;   // TEST ONLY: pf_rate
+
+        internal static Element Get(Character c) => (Element)(Creatures.Zdo(c)?.GetInt(Key) ?? 0);
+        internal static bool Is(Character c) => Get(c) != Element.None;
+        internal static string NameOf(Character c) => Creatures.Zdo(c)?.GetString(ZDOVars.s_overrideHoverName) ?? "";
+
+        // A fresh natural spawn, on its owner, after its stars and modifier are rolled. Monsters only (not deer, birds...),
+        // never event creatures, never two champions within Spacing of each other (among loaded creatures).
+        internal static bool TryMake(Character c, int most)
+        {
+            if (!Plugin.ChampionsOn.Value || most <= 0) return false;
+            if (!(c.GetComponent<BaseAI>() is MonsterAI ai) || ai.IsEventCreature()) return false;
+            float chance = BaseChance * Plugin.ChampionChance.Value / 100f * RateOverride;
+            if (Random.value >= chance) return false;
+            if (Character.GetAllCharacters().Any(o => o && o != c && Is(o) && Vector3.Distance(o.transform.position, c.transform.position) < Spacing)) return false;
+            Make(c, most, Element.None);
+            return true;
+        }
+
+        // Stars: the place's most + 1, at least 3, capped by Creature max stars and 5. One modifier (never Splitting).
+        internal static void Make(Character c, int most, Element element)
+        {
+            var zdo = Creatures.Zdo(c);
+            if (zdo == null) return;
+            int stars = Mathf.Min(Mathf.Max(most + 1, 3), Mathf.Min(5, Plugin.CreatureMaxStars.Value));
+            if (c.GetLevel() != stars + 1) c.SetLevel(stars + 1);
+            zdo.Set(Creatures.ModKey, 0);
+            Creatures.Assign(c, Creatures.PickModifier(c, false));
+            if (element == Element.None) element = (Element)Random.Range(1, ElementNames.Length);
+            string name = MakeName(element);
+            zdo.Set(Key, (int)element);
+            zdo.Set(ZDOVars.s_overrideHoverName, name);
+            var p = c.transform.position;
+            Plugin.Log.LogInfo($"[Champion] {Utils.GetPrefabName(c.gameObject)} became {name} ({ElementNames[(int)element]}, {stars} stars, {Creatures.Get(c)}) in {Heightmap.FindBiome(p)} at ({p.x:0}, {p.z:0})");
+        }
+
+        // ------------------------------------------------------------------ names
+        private static readonly string[] Given =
+        {
+            "Ulfrik", "Hrafna", "Bjarni", "Sigrun", "Thorgrim", "Ragna", "Eirik", "Astrid", "Halvard", "Gunnhild", "Skarde", "Ingrid",
+            "Vemund", "Thyra", "Orm", "Ylva", "Brand", "Svala", "Kolbein", "Hild", "Grimar", "Asa", "Steinar", "Jorunn",
+        };
+
+        private static readonly string[][] Titles =
+        {
+            new string[0],
+            new[] { "Emberhand", "the Scorched", "Ashmaw", "Flamebeard", "the Kindler", "Cinderjaw" },
+            new[] { "Frostborn", "the Rimecold", "Icefang", "Winterheart", "the Frozen", "Hoarbreath" },
+            new[] { "Stormcaller", "the Thunderstruck", "Sparkfang", "Skyfire", "the Crackling", "Thundermaw" },
+            new[] { "Smokecloak", "the Smothering", "Ashveil", "the Choking", "the Hazed", "Reekmantle" },
+            new[] { "the Hollow", "Ghostfire", "the Grave-lit", "the Pale", "Soulburner", "the Unresting" },
+            new[] { "Venomtongue", "the Blighted", "Rotfang", "Bilebrand", "the Festering", "Gallmaw" },
+        };
+
+        private static string MakeName(Element element) =>
+            Given[Random.Range(0, Given.Length)] + " " + Titles[(int)element][Random.Range(0, Titles[(int)element].Length)];
+
+        // Name colours on the health bar: fire orange, frost ice blue, lightning pale yellow, smoke grey, spirit blue,
+        // poison green.
+        internal static readonly Color[] Colors =
+        {
+            Color.white, new Color(1f, 0.55f, 0.15f), new Color(0.55f, 0.85f, 1f), new Color(1f, 0.95f, 0.55f),
+            new Color(0.7f, 0.7f, 0.7f), new Color(0.35f, 0.6f, 1f), new Color(0.45f, 0.95f, 0.3f),
+        };
+
+        // Tameable kinds (wolves, boars, lox...) show their name through Tameable, which skips the hover-name key.
+        [HarmonyPatch(typeof(Tameable), nameof(Tameable.GetHoverName))]
+        internal static class TameableName
+        {
+            private static void Postfix(Tameable __instance, ref string __result)
+            {
+                if (!Creatures.On) return;
+                var c = __instance.GetComponent<Character>();
+                if (!c || c.IsTamed() || !Is(c)) return;
+                string name = NameOf(c);
+                if (name.Length > 0) __result = name;
+            }
+        }
+
+        // ------------------------------------------------------------------ fighting
+        // On the owner of the one hit (where damage is applied): a champion's hit turns ElementShare of its physical damage
+        // into its element (smoke: no damage type, so nothing yet).
+        internal static void OnHit(HitData hit)
+        {
+            var attacker = hit.GetAttacker();
+            if (!attacker) return;
+            var element = Get(attacker);
+            if (element == Element.None || element == Element.Smoke) return;
+            float physical = hit.m_damage.GetTotalPhysicalDamage();
+            if (physical <= 0f) return;
+            float keep = 1f - ElementShare, moved = physical * ElementShare;
+            hit.m_damage.m_blunt *= keep; hit.m_damage.m_slash *= keep; hit.m_damage.m_pierce *= keep;
+            switch (element)
+            {
+                case Element.Fire: hit.m_damage.m_fire += moved; break;
+                case Element.Frost: hit.m_damage.m_frost += moved; break;
+                case Element.Lightning: hit.m_damage.m_lightning += moved; break;
+                case Element.Spirit: hit.m_damage.m_spirit += moved; break;
+                case Element.Poison: hit.m_damage.m_poison += moved; break;
+            }
+        }
+
+        // Resists its own element; fire and frost are weak to each other. Set on every player's copy (damage is applied on
+        // the owner's, which may change).
+        private static void Resist(Character c, Element element)
+        {
+            switch (element)
+            {
+                case Element.Fire: c.m_damageModifiers.m_fire = HitData.DamageModifier.Resistant; c.m_damageModifiers.m_frost = HitData.DamageModifier.Weak; break;
+                case Element.Frost: c.m_damageModifiers.m_frost = HitData.DamageModifier.Resistant; c.m_damageModifiers.m_fire = HitData.DamageModifier.Weak; break;
+                case Element.Lightning: c.m_damageModifiers.m_lightning = HitData.DamageModifier.Resistant; break;
+                case Element.Spirit: c.m_damageModifiers.m_spirit = HitData.DamageModifier.Resistant; break;
+                case Element.Poison: c.m_damageModifiers.m_poison = HitData.DamageModifier.Resistant; break;
+            }
+        }
+
+        // ------------------------------------------------------------------ loot and death
+        // Its trophy always drops (once) and everything else it drops is tripled. On the owner, when it dies.
+        [HarmonyPatch(typeof(CharacterDrop), nameof(CharacterDrop.GenerateDropList))]
+        internal static class Loot
+        {
+            private static void Postfix(CharacterDrop __instance, List<KeyValuePair<GameObject, int>> __result)
+            {
+                if (!Creatures.On || __result == null) return;
+                var c = __instance.GetComponent<Character>();
+                if (!c || !Is(c)) return;
+                bool trophy = false;
+                for (int i = 0; i < __result.Count; i++)
+                {
+                    var item = __result[i];
+                    if (IsTrophy(item.Key)) { trophy = true; continue; }
+                    __result[i] = new KeyValuePair<GameObject, int>(item.Key, item.Value * 3);
+                }
+                if (!trophy)
+                {
+                    var drop = __instance.m_drops?.FirstOrDefault(d => d != null && IsTrophy(d.m_prefab));
+                    if (drop != null) __result.Add(new KeyValuePair<GameObject, int>(drop.m_prefab, 1));
+                }
+            }
+
+            private static bool IsTrophy(GameObject prefab)
+            {
+                var item = prefab ? prefab.GetComponent<ItemDrop>() : null;
+                return item && item.m_itemData.m_shared.m_itemType == ItemDrop.ItemData.ItemType.Trophy;
+            }
+        }
+
+        [HarmonyPatch(typeof(Character), nameof(Character.OnDeath))]
+        internal static class Death
+        {
+            private static void Prefix(Character __instance)
+            {
+                if (!Creatures.On || !Is(__instance)) return;
+                var p = __instance.transform.position;
+                Plugin.Log.LogInfo($"[Champion] {NameOf(__instance)} ({Utils.GetPrefabName(__instance.gameObject)}, {ElementNames[(int)Get(__instance)]}) died at ({p.x:0}, {p.z:0})");
+            }
+        }
+
+        // ------------------------------------------------------------------ look
+        // Added on every player's game to each loaded champion by the Ticker.
+        internal static void Attach(Character c)
+        {
+            if (Is(c) && !c.GetComponent<Look>()) c.gameObject.AddComponent<Look>();
+        }
+
+        // The element's look is the game's own status effect look (StatusEffect.TriggerStartEffects: centred, sized to the
+        // creature's radius x 2, parented). The game's copies are networked objects with a burning sound loop; ours are
+        // local copies without the network parts and sounds, made on every player's game from the champion's ZDO key.
+        private static readonly Dictionary<Element, GameObject> templates = new Dictionary<Element, GameObject>();
+        private static GameObject holder;
+
+        private static GameObject Template(Element element)
+        {
+            if (templates.TryGetValue(element, out var made)) return made;
+            templates[element] = null;
+            string seName = element == Element.Frost ? "Frost" : element == Element.Lightning ? "Lightning" : element == Element.Smoke ? "Smoked" : "Burning";
+            int variant = element == Element.Spirit ? 1 : element == Element.Poison ? 2 : 0;   // Burning: orange, blue, green
+            var se = ObjectDB.instance ? ObjectDB.instance.GetStatusEffect(seName.GetStableHashCode()) : null;
+            var data = se?.m_startEffects?.m_effectPrefabs?.FirstOrDefault(d => d != null && d.m_enabled && d.m_prefab &&
+                (d.m_variant < 0 || d.m_variant == variant) && d.m_prefab.GetComponentInChildren<ParticleSystem>(true));
+            if (data == null)
+            {
+                Plugin.Log.LogWarning($"[Champion] the game's {seName} look wasn't found; {ElementNames[(int)element]} champions show none.");
+                return null;
+            }
+            if (!holder)
+            {
+                holder = new GameObject("PotatoFighter_ChampionLooks");
+                holder.SetActive(false);
+                Object.DontDestroyOnLoad(holder);
+            }
+            var copy = Object.Instantiate(data.m_prefab, holder.transform);   // inactive: no Awake runs
+            copy.name = "PotatoFighter_Champion_" + ElementNames[(int)element];
+            foreach (var sync in copy.GetComponentsInChildren<ZSyncTransform>(true)) Object.DestroyImmediate(sync);
+            foreach (var view in copy.GetComponentsInChildren<ZNetView>(true)) Object.DestroyImmediate(view);
+            foreach (var timed in copy.GetComponentsInChildren<TimedDestruction>(true)) Object.DestroyImmediate(timed);
+            foreach (var audio in copy.GetComponentsInChildren<AudioSource>(true))
+                if (audio && audio.gameObject != copy) Object.DestroyImmediate(audio.gameObject);
+            templates[element] = copy;
+            if (Creatures.Diagnostics) Plugin.Log.LogInfo($"[Champion] {ElementNames[(int)element]} look from the game's {data.m_prefab.name} (variant {data.m_variant})");
+            return copy;
+        }
+
+        internal class Look : MonoBehaviour
+        {
+            private Character character;
+            private GameObject effect;
+            private Vector3 lastSet;
+            private float next;
+            private int made;
+
+            private void Start()
+            {
+                character = GetComponent<Character>();
+                Resist(character, Get(character));
+            }
+
+            private void Update()
+            {
+                if (Time.time < next || !character) return;
+                next = Time.time + 0.5f;
+                var element = Get(character);
+                if (element == Element.None || !Creatures.On) { Destroy(this); return; }
+                // 25% bigger (not in dungeons). The game sets its own size outright when a level is set, so this only
+                // grows again when something else has changed the size since.
+                if (transform.position.y < DungeonHeight && transform.localScale != lastSet)
+                {
+                    transform.localScale *= Growth;
+                    lastSet = transform.localScale;
+                }
+                bool show = Plugin.ChampionEffects.Value && !character.IsDead();
+                if (show && !effect)
+                {
+                    var template = Template(element);
+                    if (template)
+                    {
+                        // TEST ONLY log: a look made again means the game's effect ended by itself.
+                        if (Creatures.Diagnostics && made++ > 0 && made <= 4) Plugin.Log.LogInfo($"[Champion] {NameOf(character)}'s {ElementNames[(int)element]} look ended by itself and was made again ({made - 1})");
+                        effect = Instantiate(template, character.GetCenterPoint(), transform.rotation);
+                        float scale = character.GetRadius() * 2f;
+                        effect.transform.localScale = new Vector3(scale, scale, scale);
+                        effect.transform.SetParent(transform, true);
+                    }
+                }
+                else if (!show && effect) Destroy(effect);
+            }
+
+            private void OnDestroy()
+            {
+                if (effect) Destroy(effect);
+            }
+        }
+    }
+}
