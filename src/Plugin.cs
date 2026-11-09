@@ -25,7 +25,7 @@ namespace PotatoFighter
     [NetworkCompatibility(CompatibilityLevel.EveryoneMustHaveMod, VersionStrictness.Minor)]
     public class Plugin : BaseUnityPlugin
     {
-        public const string Id = "potato.fighter", Version = "1.1.0";
+        public const string Id = "potato.fighter", Version = "1.2.0";
         // Test builds let every thrown weapon be recalled (the game's spears, modded javelins and throwing axes) so the
         // recall can be tried before PotatoFighter has weapons of its own. Release builds recall only OwnWeapons.
         internal const bool TestBuild = false;
@@ -76,13 +76,13 @@ namespace PotatoFighter
             ExplosionSize = Config.Bind(WeaponSection, "Explosion size", 100,
                 new ConfigDescription("The size of every PotatoFighter weapon's explosions, in percent of its own size (the Kraken Axe's ice explosion: 2.9 m at 100). Both the reach of the damage and the effect grow and shrink with it. Set by the server.", new AcceptableValueRange<int>(50, 200), serverSet));
             CreatureLevels = Config.Bind(CreatureSection, "Creature levels", true,
-                new ConfigDescription("Creatures spawn with extra stars, more in later biomes (up to 2 in the Meadows, 3 in the Black Forest, 4 in the Swamp, 5 from the Mountain on) and a little more once a biome's boss is beaten, and some with a modifier (Armored, Quick, Fierce, Regenerating, Splitting) that their young can inherit. Creatures loaded from the world keep their level, except wild ones above Creature max stars, which get one new roll. Off by itself when StarLevelSystem or Creature Level and Loot Control is installed. Set by the server.", null, serverSet));
+                new ConfigDescription("Creatures spawn with extra stars, more in the biomes you've already cleared: the biome whose boss isn't beaten yet stays close to the game's own odds (12% chance of a star, at most 2), and each biome further behind gets more (up to 40% and 5 stars three bosses back). Stars past 2 add less than the game's (+50% health and +25% damage each). Creatures with 2 or more stars can get a modifier (Armored, Quick, Fierce, Regenerating, Splitting) that their young can inherit. Creatures loaded from the world keep their level, except wild ones above Creature max stars and wild ones rolled by PotatoFighter 1.1.0, which get one new roll with these odds. Off by itself when StarLevelSystem or Creature Level and Loot Control is installed. Set by the server.", null, serverSet));
             CreatureMaxStars = Config.Bind(CreatureSection, "Creature max stars", 5,
                 new ConfigDescription("Most stars a creature can spawn with. Set by the server.", new AcceptableValueRange<int>(2, 10), serverSet));
             CreatureStarChance = Config.Bind(CreatureSection, "Creature star chance", 100,
-                new ConfigDescription("How likely a creature is to get its first extra star, in percent of the normal chance (0: only the game's own stars). Each further star keeps its biome's own chance. Set by the server.", new AcceptableValueRange<int>(0, 300), serverSet));
+                new ConfigDescription("How likely a creature is to get its first extra star, in percent of the normal chance (0: only the game's own stars). Each further star keeps its own chance. Set by the server.", new AcceptableValueRange<int>(0, 300), serverSet));
             CreatureModifierChance = Config.Bind(CreatureSection, "Creature modifier chance", 100,
-                new ConfigDescription("How likely a creature with stars spawns with a modifier, in percent of the normal chance (35% at 1 star, 10% more each star, 75% at 5). 0: no modifiers. Set by the server.", new AcceptableValueRange<int>(0, 300), serverSet));
+                new ConfigDescription("How likely a creature with 2 or more stars spawns with a modifier, in percent of the normal chance (20% at 2 stars, 10% more each star, 50% at 5). 0: no modifiers. Set by the server.", new AcceptableValueRange<int>(0, 300), serverSet));
             OffspringModifierChance = Config.Bind(CreatureSection, "Offspring modifier chance", 50,
                 new ConfigDescription("Chance in percent that a newborn keeps its parent's modifier. A youngster always keeps its own when it grows up. Set by the server.", new AcceptableValueRange<int>(0, 100), serverSet));
             if (!hadCancel) CarryOverFromTweaks();
@@ -98,6 +98,7 @@ namespace PotatoFighter
             try { EpicLootThrowable.NoThrowableRoll.Exclude(); } catch (Exception e) { Log.LogWarning($"Couldn't keep Throwable off the Kraken Axe: {e.Message}"); }
             gameObject.AddComponent<Recall>();
             if (!Creatures.StandAside) gameObject.AddComponent<Creatures.Ticker>();
+            if (Creatures.Diagnostics && !Creatures.StandAside) Jotunn.Managers.CommandManager.Instance.AddConsoleCommand(new CreatureOdds());
             Assets.Dir = Path.Combine(Path.GetDirectoryName(Info.Location), "assets");
             KrakenAxe.Register();
         }

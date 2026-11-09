@@ -1,8 +1,9 @@
 // PotatoFighter - creature levels (Valheim), written from scratch to replace StarLevelSystem and Creature Level & Loot
-// Control with something small. Fresh spawns roll stars by biome (a little more once its boss is beaten), up to Max
-// stars; a few get one modifier. The game itself already gives health (+100% a star) and damage (+50% a star) at any
-// level and passes a parent's level to its young, so none of that is redone here; loot per star is toned down. Steps
-// aside when StarLevelSystem or CLLC is installed.
+// Control with something small. Fresh spawns roll stars by how far behind the world's progress their biome is (the
+// biome being worked on stays close to the game's own odds; cleared biomes get more), up to Max stars; some with 2 or
+// more stars get one modifier. Stars 1 and 2 keep the game's health (+100% a star) and damage (+50% a star); each star
+// past 2 adds +50% health and +25% damage. The game passes a parent's level to its young; loot per star is toned down.
+// Steps aside when StarLevelSystem or CLLC is installed.
 using System;
 using System.Collections.Generic;
 using BepInEx.Bootstrap;
@@ -14,11 +15,14 @@ namespace PotatoFighter
     internal static class Creatures
     {
         internal const string SlsId = "MidnightsFX.StarLevelSystem", CllcId = "org.bepinex.plugins.creaturelevelcontrol";
-        internal const bool Diagnostics = false;   // test builds: one log line per roll, re-roll and split
+        internal const bool Diagnostics = true;   // test builds: one log line per roll, re-roll and split, and pf_odds
 
-        // ZDO keys: the modifier (0 none), and "rolled" so a creature is never rolled twice.
+        // ZDO keys: the modifier (0 none), "rolled" so a creature is never rolled twice, and the roll's version (1.1.0's
+        // rolls have none; each wild one gets one new roll with today's odds when it loads).
         internal static readonly int ModKey = "PotatoFighter_Modifier".GetStableHashCode();
         private static readonly int RolledKey = "PotatoFighter_Rolled".GetStableHashCode();
+        private static readonly int VersionKey = "PotatoFighter_RollVersion".GetStableHashCode();
+        private const int RollVersion = 2;
         private static readonly int BountyKey = "BountyID".GetStableHashCode();   // Epic Loot's bounty creatures
         private const float FreshSeconds = 15f, OwnerWait = 10f;
 
@@ -35,6 +39,9 @@ namespace PotatoFighter
 
         internal static ZDO Zdo(Character c) => c ? View(c)?.GetZDO() : null;
         internal static Modifier Get(Character c) => (Modifier)(Zdo(c)?.GetInt(ModKey) ?? 0);
+        // For pf_odds: "new" (rolled with today's odds), "1.1.0" (waiting for its one re-roll) or "game" (never rolled).
+        internal static string RollOf(Character c) =>
+            Zdo(c)?.GetInt(VersionKey) >= RollVersion ? "new" : Zdo(c)?.GetBool(RolledKey) == true ? "1.1.0" : "game";
 
         // ------------------------------------------------------------------ rolls
         // Character.Awake reads the saved level; spawners set theirs right after Instantiate. Look a frame later.
@@ -70,34 +77,54 @@ namespace PotatoFighter
 
         private static void Check(Character c, ZDO zdo)
         {
-            if (zdo.GetBool(RolledKey) || c.IsTamed() || c.IsBoss() || c.m_faction == Character.Faction.Players || zdo.GetString(BountyKey).Length > 0) return;
+            if (c.IsTamed() || c.IsBoss() || c.m_faction == Character.Faction.Players || zdo.GetString(BountyKey).Length > 0) return;
+            bool rolledBefore = zdo.GetBool(RolledKey);
+            if (rolledBefore && zdo.GetInt(VersionKey) >= RollVersion) return;
             var ai = c.GetComponent<BaseAI>();
             int level = c.GetLevel();
             bool fresh = ai && ai.GetTimeSinceSpawned().TotalSeconds < FreshSeconds;
-            if (!fresh && level <= MaxLevel) return;   // loaded from the save: left as it is
+            // Loaded from the save and never rolled by PotatoFighter: left as it is, unless over the cap.
+            if (!fresh && !rolledBefore && level <= MaxLevel) return;
+            var before = Get(c);
             int rolled = 1 + RollStars(c);
+            // A fresh spawn keeps the game's own stars if they're more; a re-roll (1.1.0's roll, or over the cap) is new.
             int now = fresh ? Mathf.Min(Mathf.Max(level, rolled), MaxLevel) : rolled;
             if (now != level) c.SetLevel(now);
             zdo.Set(RolledKey, true);
-            if (fresh && now > 1 && zdo.GetInt(ModKey) == 0) Assign(c, RollModifier(c, now - 1));
+            zdo.Set(VersionKey, RollVersion);
+            if (fresh)
+            {
+                if (zdo.GetInt(ModKey) == 0) Assign(c, RollModifier(c, now - 1));
+            }
+            else
+            {
+                // A re-rolled creature takes a new modifier with the new odds (none below 2 stars).
+                zdo.Set(ModKey, 0);
+                Assign(c, RollModifier(c, now - 1));
+                Apply(c);
+            }
             if (Diagnostics)
             {
-                Chances(c, out float first, out float next, out int most);
-                Plugin.Log.LogInfo($"[Levels] {Utils.GetPrefabName(c.gameObject)} {(fresh ? "spawned" : "over the cap")} in {Heightmap.FindBiome(c.transform.position)}: {Stars(level)} -> {Stars(now)}{(Get(c) != Modifier.None ? ", " + Get(c) : "")} (first star {first:P0}, next {next:P0}, most {most}{(CanHaveStars(c) ? "" : ", no stars in vanilla")})");
+                Chances(c, out float first, out float next, out int most, out int behind);
+                string why = fresh ? "spawned" : rolledBefore ? "re-rolled (1.1.0 roll)" : "over the cap";
+                string mods = before == Get(c) ? (Get(c) != Modifier.None ? ", " + Get(c) : "") : $", {(before == Modifier.None ? "no modifier" : before.ToString())} -> {(Get(c) == Modifier.None ? "none" : Get(c).ToString())}";
+                Plugin.Log.LogInfo($"[Levels] {Utils.GetPrefabName(c.gameObject)} {why} in {Heightmap.FindBiome(c.transform.position)}: {Stars(level)} -> {Stars(now)}{mods} (behind {behind}, first star {first:P0}, next {next:P0}, most {most}{(CanHaveStars(c) ? "" : ", no stars in vanilla")}, health x{HealthFactor(now):0.##}, damage x{DamageFactor(now - 1):0.##})");
             }
         }
 
         private static string Stars(int level) => level - 1 == 1 ? "1 star" : $"{level - 1} stars";
 
-        // Stars by biome (the user's choice, 2026-10-26): each biome has its own chance of a first star, of each further
-        // star, and most stars; a biome whose boss is beaten gets a little more. Star chance scales only the first star.
-        // Creatures the game never gives stars roll as if two biomes earlier (none in the Meadows or Black Forest).
+        // Stars by progress (the user's choice, 2026-11-08, replacing 1.1.0's table by biome): how many bosses a biome is
+        // behind the furthest one beaten decides its odds. The biome being worked on (its boss not beaten) and biomes not
+        // reached yet stay close to the game's own 10%; each cleared biome behind gets more. Star chance scales only the
+        // first star. Creatures the game never gives stars roll two steps lower (none until two bosses behind).
+        // Progress is the world's own boss keys, so everyone on a server shares it.
         private static readonly string[] BiomeBoss = { "defeated_eikthyr", "defeated_gdking", "defeated_bonemass", "defeated_dragon", "defeated_goblinking", "defeated_queen", "defeated_fader", "" };
-        // The user's table (2026-10-26, "stronger"): chance of a first star, chance of each further star, most stars.
-        private static readonly float[] FirstStar = { 0.15f, 0.27f, 0.38f, 0.48f, 0.60f, 0.68f, 0.68f, 0.68f };
-        private static readonly float[] NextStar = { 0.30f, 0.38f, 0.45f, 0.53f, 0.60f, 0.68f, 0.68f, 0.68f };
-        private static readonly int[] BiomeMaxStars = { 2, 3, 4, 5, 5, 5, 5, 5 };
-        private const float BossBump = 0.06f;
+        // By bosses behind (0 = frontier or not reached, 1, 2, 3 or more): chance of a first star, of each further star,
+        // most stars.
+        private static readonly float[] FirstStar = { 0.12f, 0.22f, 0.32f, 0.40f };
+        private static readonly float[] NextStar = { 0.25f, 0.30f, 0.35f, 0.40f };
+        private static readonly int[] MostStars = { 2, 3, 4, 5 };
 
         // Meadows 0, Black Forest 1, Swamp 2 (and the ocean), Mountain 3, Plains 4, Mistlands 5, Ashlands 6, Deep North 7.
         private static int Tier(Heightmap.Biome biome)
@@ -115,24 +142,69 @@ namespace PotatoFighter
             }
         }
 
-        private static bool Beaten(string key) => key.Length > 0 &&
-            ((ZoneSystem.instance && ZoneSystem.instance.GetGlobalKey(key)) || (Player.m_localPlayer && Player.m_localPlayer.HaveUniqueKey(key)));
+        private static bool Beaten(string key) => key.Length > 0 && ZoneSystem.instance && ZoneSystem.instance.GetGlobalKey(key);
 
-        // The chances and most stars for a creature where it stands; 0 when it gets none.
-        internal static void Chances(Character c, out float first, out float next, out int most)
+        // How many biomes' bosses are beaten, counted to the furthest one (Meadows 1 after Eikthyr ... 7 after Fader).
+        internal static int Progress()
         {
-            int tier = Tier(Heightmap.FindBiome(c.transform.position));
-            bool beaten = Beaten(BiomeBoss[tier]);
-            if (!CanHaveStars(c)) tier -= 2;
-            if (tier < 0) { first = next = 0f; most = 0; return; }
-            next = NextStar[tier];
-            first = Mathf.Min(0.95f, (FirstStar[tier] + (beaten ? BossBump : 0f)) * Plugin.CreatureStarChance.Value / 100f);
-            most = Mathf.Min(BiomeMaxStars[tier], Plugin.CreatureMaxStars.Value);
+            for (int i = BiomeBoss.Length - 1; i >= 0; i--)
+                if (Beaten(BiomeBoss[i])) return i + 1;
+            return 0;
+        }
+
+        // How many bosses behind the progress a biome is (0: the frontier, or not reached yet).
+        internal static int Behind(Heightmap.Biome biome) => Mathf.Max(0, Progress() - Tier(biome));
+
+        // The chances and most stars for a creature where it stands; most 0 when it gets none.
+        internal static void Chances(Character c, out float first, out float next, out int most, out int behind) =>
+            Chances(Heightmap.FindBiome(c.transform.position), CanHaveStars(c), out first, out next, out most, out behind);
+
+        internal static void Chances(Heightmap.Biome biome, bool canHaveStars, out float first, out float next, out int most, out int behind)
+        {
+            behind = Behind(biome);
+            int row = canHaveStars ? behind : Progress() - Tier(biome) - 2;
+            if (row < 0) { first = next = 0f; most = 0; return; }
+            row = Mathf.Min(row, FirstStar.Length - 1);
+            next = NextStar[row];
+            first = Mathf.Min(0.95f, FirstStar[row] * Plugin.CreatureStarChance.Value / 100f);
+            most = Mathf.Min(MostStars[row], Plugin.CreatureMaxStars.Value);
+        }
+
+        // Health and damage for a level: the game's own for stars 1 and 2 (x2, x3 health; +50% damage a star), then +50%
+        // health and +25% damage for each star past 2 (5 stars: x4.5 health, x2.75 damage, not x6 and x3.5).
+        internal static float HealthFactor(int level)
+        {
+            int stars = level - 1;
+            return stars <= 2 ? Mathf.Max(1, level) : 3f + 0.5f * (stars - 2);
+        }
+
+        internal static float DamageFactor(int stars) => stars <= 2 ? 1f + 0.5f * Mathf.Max(0, stars) : 2f + 0.25f * (stars - 2);
+
+        [HarmonyPatch(typeof(Character), "SetupMaxHealth")]
+        internal static class Health
+        {
+            private static void Postfix(Character __instance)
+            {
+                if (!On || __instance.IsPlayer() || __instance.GetLevel() <= 3) return;
+                __instance.SetMaxHealth(__instance.GetMaxHealthBase() * HealthFactor(__instance.GetLevel()));
+            }
+        }
+
+        // The game's factor is 1 + 0.5 x stars; above 2 stars it's replaced.
+        [HarmonyPatch(typeof(Attack), "GetLevelDamageFactor")]
+        internal static class Damage3Up
+        {
+            private static void Postfix(ref float __result)
+            {
+                if (!On) return;
+                int stars = Mathf.RoundToInt((__result - 1f) / 0.5f);
+                if (stars > 2) __result = DamageFactor(stars);
+            }
         }
 
         private static int RollStars(Character c)
         {
-            Chances(c, out float first, out float next, out int most);
+            Chances(c, out float first, out float next, out int most, out _);
             int stars = 0;
             while (stars < most && UnityEngine.Random.value < (stars == 0 ? first : next)) stars++;
             return stars;
@@ -145,11 +217,14 @@ namespace PotatoFighter
         private static bool CanHaveStars(Character c) => !NoStarsInVanilla.Contains(Utils.GetPrefabName(c.gameObject));
 
         // ------------------------------------------------------------------ modifiers
-        // The user's choice (2026-10-26): 35% at 1 star and 10% more each star (45% at 2, 75% at 5), scaled by Modifier
-        // chance; one at most.
+        // The user's choice (2026-11-08): only from 2 stars, 20% at 2 and 10% more each star (50% at 5), scaled by
+        // Modifier chance; one at most. (1.1.0: 35% at 1 star up to 75% at 5.)
+        internal static float ModifierChance(int stars) =>
+            stars < 2 ? 0f : Mathf.Min(0.95f, (0.20f + 0.10f * (stars - 2)) * Plugin.CreatureModifierChance.Value / 100f);
+
         private static Modifier RollModifier(Character c, int stars)
         {
-            if (UnityEngine.Random.value >= Mathf.Min(0.95f, (0.35f + 0.10f * (stars - 1)) * Plugin.CreatureModifierChance.Value / 100f)) return Modifier.None;
+            if (UnityEngine.Random.value >= ModifierChance(stars)) return Modifier.None;
             var options = new List<Modifier> { Modifier.Quick, Modifier.Fierce, Modifier.Regenerating, Modifier.Splitting };
             if (c.m_health < ArmoredMaxBaseHealth) options.Add(Modifier.Armored);
             return options[UnityEngine.Random.Range(0, options.Count)];
@@ -163,34 +238,40 @@ namespace PotatoFighter
             Apply(c);
         }
 
-        // Speeds are set on the creature itself, once per loaded copy; damage, healing and splitting read the ZDO.
-        private static readonly HashSet<int> applied = new HashSet<int>();
+        // Speeds are set on the creature itself, per loaded copy, for the modifier it has now (a re-roll can change it, so
+        // the old speed is undone first); damage, healing and splitting read the ZDO.
+        private static readonly Dictionary<int, Modifier> applied = new Dictionary<int, Modifier>();
+
+        private static float SpeedOf(Modifier modifier) => modifier == Modifier.Quick ? 1.35f : modifier == Modifier.Armored ? 0.75f : 1f;
 
         private static void Apply(Character c)
         {
             var modifier = Get(c);
-            if (modifier == Modifier.None || !applied.Add(c.GetInstanceID())) return;
-            float speed = modifier == Modifier.Quick ? 1.35f : modifier == Modifier.Armored ? 0.75f : 1f;
+            int id = c.GetInstanceID();
+            if (applied.TryGetValue(id, out var had) ? had == modifier : modifier == Modifier.None) return;
+            applied[id] = modifier;
+            float speed = SpeedOf(modifier) / SpeedOf(had);
             if (speed == 1f) return;
             c.m_speed *= speed; c.m_walkSpeed *= speed; c.m_runSpeed *= speed; c.m_crouchSpeed *= speed;
             c.m_swimSpeed *= speed; c.m_flySlowSpeed *= speed; c.m_flyFastSpeed *= speed;
         }
 
-        // Armored takes half damage; a Fierce attacker hits 30% harder. On the owner, where damage is applied.
+        // Armored takes 35% less damage (1.1.0: half); a Fierce attacker hits 30% harder. On the owner, where damage is
+        // applied.
         [HarmonyPatch(typeof(Character), "RPC_Damage")]
         internal static class Damage
         {
             private static void Prefix(Character __instance, HitData hit)
             {
                 if (!On || hit == null) return;
-                if (Get(__instance) == Modifier.Armored) hit.ApplyModifier(0.5f);
+                if (Get(__instance) == Modifier.Armored) hit.ApplyModifier(0.65f);
                 var attacker = hit.GetAttacker();
                 if (attacker && Get(attacker) == Modifier.Fierce) hit.ApplyModifier(1.3f);
             }
         }
 
-        // Splitting: on death, two of the same creature with half its stars (rounded down) take its place. Each keeps
-        // Splitting, so a 4 star splits into 2 stars, then 1, then 0, which can't split.
+        // Splitting: on death, two of the same creature with half its stars (rounded down) take its place, once: the two
+        // don't split again (the user's choice, 2026-11-08; in 1.1.0 a 5-star split down to 14 extra creatures).
         [HarmonyPatch(typeof(Character), nameof(Character.OnDeath))]
         internal static class Split
         {
@@ -207,9 +288,9 @@ namespace PotatoFighter
                     var copy = UnityEngine.Object.Instantiate(prefab, __instance.transform.position + offset + Vector3.up * 0.3f, __instance.transform.rotation).GetComponent<Character>();
                     if (!copy) continue;
                     Zdo(copy)?.Set(RolledKey, true);
+                    Zdo(copy)?.Set(VersionKey, RollVersion);
                     if (tamed) copy.SetTamed(true);
                     copy.SetLevel(level);
-                    Assign(copy, Modifier.Splitting);
                 }
                 if (Diagnostics) Plugin.Log.LogInfo($"[Levels] {Utils.GetPrefabName(__instance.gameObject)} split into two with {Stars(level)}");
             }
@@ -275,6 +356,7 @@ namespace PotatoFighter
                 var from = carryFrom;
                 carryFrom = null;   // one new creature per call
                 Zdo(__instance)?.Set(RolledKey, true);
+                Zdo(__instance)?.Set(VersionKey, RollVersion);
                 var modifier = Get(from);
                 bool keeps = modifier != Modifier.None && !(modifier == Modifier.Armored && __instance.m_health >= ArmoredMaxBaseHealth) &&
                     (carryAlways || UnityEngine.Random.value * 100f < Plugin.OffspringModifierChance.Value);
@@ -299,9 +381,9 @@ namespace PotatoFighter
                 foreach (var c in Character.GetAllCharacters())
                 {
                     if (!c || c.IsPlayer()) continue;
+                    Apply(c);   // also undoes a speed when the owner's re-roll took a modifier away
                     var modifier = Get(c);
                     if (modifier == Modifier.None) continue;
-                    Apply(c);
                     // Regenerating: 1% of its health a second (at least 1), on the owner.
                     if (modifier == Modifier.Regenerating && !c.IsDead() && View(c).IsOwner() && c.GetHealth() < c.GetMaxHealth())
                         c.Heal(Mathf.Max(1f, c.GetMaxHealth() * 0.01f), false);
