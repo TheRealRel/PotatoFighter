@@ -98,7 +98,7 @@ namespace PotatoFighter
             var nested = typeof(Recall).GetNestedTypes(AccessTools.all).Concat(typeof(Flight).GetNestedTypes(AccessTools.all))
                 .Concat(typeof(AttackCancel).GetNestedTypes(AccessTools.all)).Concat(typeof(FastSwap).GetNestedTypes(AccessTools.all)).Concat(typeof(EpicLootThrowable).GetNestedTypes(AccessTools.all)).Concat(typeof(KrakenAxe).GetNestedTypes(AccessTools.all)).Concat(typeof(CrossbowLoad).GetNestedTypes(AccessTools.all));
             if (Creatures.StandAside) Log.LogWarning("StarLevelSystem or Creature Level and Loot Control is installed, so PotatoFighter's creature levels stay off. Remove it to use them.");
-            else nested = nested.Concat(typeof(Creatures).GetNestedTypes(AccessTools.all)).Concat(typeof(CreatureHud).GetNestedTypes(AccessTools.all)).Concat(typeof(Champions).GetNestedTypes(AccessTools.all));
+            else nested = nested.Concat(typeof(Creatures).GetNestedTypes(AccessTools.all)).Concat(typeof(CreatureHud).GetNestedTypes(AccessTools.all)).Concat(typeof(Champions).GetNestedTypes(AccessTools.all)).Concat(typeof(ChampionFx).GetNestedTypes(AccessTools.all));
             foreach (var type in nested) Patch(type);
             foreach (var type in new[] { typeof(Probe), typeof(BowRelease), typeof(QueuedBowRelease), typeof(TripleShotCancel) }) Patch(type);
             // Epic Loot may have set its effect list up before this patch was in place.

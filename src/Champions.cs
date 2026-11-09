@@ -19,7 +19,8 @@ namespace PotatoFighter
         // player's game already shows.
         internal static readonly int Key = "PotatoFighter_Champion".GetStableHashCode();
 
-        private const float BaseChance = 0.01f, Spacing = 250f, Growth = 1.25f, ElementShare = 0.3f, DungeonHeight = 4500f;
+        private const float BaseChance = 0.01f, Spacing = 250f, Growth = 1.25f, DungeonHeight = 4500f;
+        internal const float ElementShare = 0.3f;
         internal static float RateOverride = 1f;   // TEST ONLY: pf_rate
 
         internal static Element Get(Character c) => (Element)(Creatures.Zdo(c)?.GetInt(Key) ?? 0);
@@ -85,7 +86,8 @@ namespace PotatoFighter
             new Color(0.7f, 0.7f, 0.7f), new Color(0.35f, 0.6f, 1f), new Color(0.45f, 0.95f, 0.3f),
         };
 
-        // Tameable kinds (wolves, boars, lox...) show their name through Tameable, which skips the hover-name key.
+        // Tameable kinds (wolves, boars, lox...) show their name through Tameable, which skips the hover-name key. A tamed
+        // champion keeps its champion name until its owner gives it one.
         [HarmonyPatch(typeof(Tameable), nameof(Tameable.GetHoverName))]
         internal static class TameableName
         {
@@ -93,7 +95,8 @@ namespace PotatoFighter
             {
                 if (!Creatures.On) return;
                 var c = __instance.GetComponent<Character>();
-                if (!c || c.IsTamed() || !Is(c)) return;
+                if (!c || !Is(c)) return;
+                if (c.IsTamed() && __instance.GetText().RemoveRichTextTags().Length > 0) return;
                 string name = NameOf(c);
                 if (name.Length > 0) __result = name;
             }
@@ -167,15 +170,24 @@ namespace PotatoFighter
             }
         }
 
+        // On the owner: the corpse made during OnDeath gets the champion's skin (ChampionFx.CorpseMade), and an untamed
+        // champion bursts (ChampionFx.SendBurst). The finalizer clears the corpse note even if something in OnDeath throws.
         [HarmonyPatch(typeof(Character), nameof(Character.OnDeath))]
         internal static class Death
         {
             private static void Prefix(Character __instance)
             {
                 if (!Creatures.On || !Is(__instance)) return;
+                var element = Get(__instance);
                 var p = __instance.transform.position;
-                Plugin.Log.LogInfo($"[Champion] {NameOf(__instance)} ({Utils.GetPrefabName(__instance.gameObject)}, {ElementNames[(int)Get(__instance)]}) died at ({p.x:0}, {p.z:0})");
+                Plugin.Log.LogInfo($"[Champion] {NameOf(__instance)} ({Utils.GetPrefabName(__instance.gameObject)}, {ElementNames[(int)element]}) died at ({p.x:0}, {p.z:0})");
+                var view = Creatures.View(__instance);
+                if (!view || !view.IsValid() || !view.IsOwner()) return;
+                ChampionFx.Dying = element;
+                if (!__instance.IsTamed()) ChampionFx.SendBurst(__instance, element);
             }
+
+            private static void Finalizer() => ChampionFx.Dying = Element.None;
         }
 
         // ------------------------------------------------------------------ look
@@ -191,7 +203,7 @@ namespace PotatoFighter
         private static readonly Dictionary<Element, GameObject> templates = new Dictionary<Element, GameObject>();
         private static GameObject holder;
 
-        private static GameObject Template(Element element)
+        internal static GameObject Template(Element element)
         {
             if (templates.TryGetValue(element, out var made)) return made;
             templates[element] = null;
@@ -230,11 +242,19 @@ namespace PotatoFighter
             private Vector3 lastSet;
             private float next;
             private int made;
+            private SkinnedMeshRenderer[] renderers;
+            private bool alerted, enraged;
+            private MonsterAI ai;
+            private float minInterval;
 
             private void Start()
             {
                 character = GetComponent<Character>();
                 Resist(character, Get(character));
+                renderers = GetComponentsInChildren<SkinnedMeshRenderer>(true);
+                alerted = Creatures.Zdo(character)?.GetBool(ZDOVars.s_alert) ?? false;   // already alert when loaded: no roar
+                ai = GetComponent<MonsterAI>();
+                if (ai) minInterval = ai.m_minAttackInterval;
             }
 
             private void Update()
@@ -243,6 +263,25 @@ namespace PotatoFighter
                 next = Time.time + 0.5f;
                 var element = Get(character);
                 if (element == Element.None || !Creatures.On) { Destroy(this); return; }
+                // The element's skin (again whenever the game has put its own material back, e.g. when a level is set).
+                ChampionFx.Skins.Apply(renderers, element);
+                // Roar: it has just turned alert (the game's synced flag), you're near, and it isn't tame.
+                var zdo = Creatures.Zdo(character);
+                bool alertNow = zdo != null && zdo.GetBool(ZDOVars.s_alert);
+                if (alertNow && !alerted && !character.IsTamed() && !character.IsDead() && Player.m_localPlayer &&
+                    Vector3.Distance(Player.m_localPlayer.transform.position, transform.position) < ChampionFx.NoticeRange)
+                    ChampionFx.Notice(character, element);
+                alerted = alertNow;
+                // Enrage, on the owner (where its AI runs): below 30% health the AI's gap between attacks is cut (each
+                // weapon's wait is cut in ChampionFx.EnragedAttack).
+                var view = Creatures.View(character);
+                bool enrage = ai && view && view.IsValid() && view.IsOwner() && ChampionFx.Enraged(character);
+                if (enrage != enraged)
+                {
+                    enraged = enrage;
+                    if (ai) ai.m_minAttackInterval = enrage ? minInterval * ChampionFx.EnrageInterval : minInterval;
+                    if (Creatures.Diagnostics) Plugin.Log.LogInfo($"[Champion] {NameOf(character)} {(enrage ? "is enraged" : "calms down")} at {character.GetHealthPercentage():P0} health");
+                }
                 // 25% bigger (not in dungeons). The game sets its own size outright when a level is set, so this only
                 // grows again when something else has changed the size since.
                 if (transform.position.y < DungeonHeight && transform.localScale != lastSet)
@@ -250,7 +289,7 @@ namespace PotatoFighter
                     transform.localScale *= Growth;
                     lastSet = transform.localScale;
                 }
-                bool show = Plugin.ChampionEffects.Value && !character.IsDead();
+                bool show = Plugin.ChampionEffects.Value && !character.IsDead() && !ChampionFx.Headless;   // a dedicated server draws nothing
                 if (show && !effect)
                 {
                     var template = Template(element);

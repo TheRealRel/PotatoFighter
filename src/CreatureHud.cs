@@ -36,20 +36,27 @@ namespace PotatoFighter
                 {
                     var c = pair.Key as Character;
                     var hud = pair.Value;
-                    var level3 = hud == null ? null : Level3.GetValue(hud) as RectTransform;
-                    if (!c || !level3) continue;
+                    if (!c || hud == null) continue;
+                    var level3 = Level3.GetValue(hud) as RectTransform;
                     int stars = c.GetLevel() - 1;
                     var modifier = Creatures.Get(c);
-                    // The game switches its star groups each frame (level 2 and 3 only), so the 3-and-up case does too.
-                    if (stars >= 2)
+                    // A champion's boss bar has no star row of its own: it gets a centred copy of the normal one.
+                    bool bossRow = !level3 && stars >= 1 && Champions.Is(c);
+                    if (bossRow) level3 = ChampionFx.BossStars(__instance, hud);
+                    if (level3)
                     {
-                        (Level2.GetValue(hud) as RectTransform)?.gameObject.SetActive(false);
-                        level3.gameObject.SetActive(true);
-                    }
-                    if (!shown.TryGetValue(hud, out int last) || last != stars)
-                    {
-                        shown[hud] = stars;
-                        ShowExtraStars(level3, Mathf.Max(stars, 2));
+                        // The game switches its star groups each frame (level 2 and 3 only), so the 3-and-up case does too.
+                        if (stars >= 2 && !bossRow)
+                        {
+                            (Level2.GetValue(hud) as RectTransform)?.gameObject.SetActive(false);
+                            level3.gameObject.SetActive(true);
+                        }
+                        if (!shown.TryGetValue(hud, out int last) || last != stars)
+                        {
+                            shown[hud] = stars;
+                            ShowExtraStars(level3, Mathf.Max(stars, 2));
+                            if (bossRow) ChampionFx.CentreRow(level3, Mathf.Max(stars, 2));
+                        }
                     }
                     var element = Champions.Get(c);
                     if (element != Champions.Element.None && Name.GetValue(hud) is TMP_Text champion && !champion.text.StartsWith("<color="))

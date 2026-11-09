@@ -30,7 +30,7 @@ namespace PotatoFighter
         internal static readonly string[] Names = { "", "Armored", "Quick", "Fierce", "Regenerating", "Splitting" };
         private const float ArmoredMaxBaseHealth = 800f;   // big creatures (Lox, Serpent and the like) never get Armored
 
-        private static readonly AccessTools.FieldRef<Character, ZNetView> View = AccessTools.FieldRefAccess<Character, ZNetView>("m_nview");
+        internal static readonly AccessTools.FieldRef<Character, ZNetView> View = AccessTools.FieldRefAccess<Character, ZNetView>("m_nview");
         private static readonly List<KeyValuePair<Character, float>> waiting = new List<KeyValuePair<Character, float>>();
 
         internal static bool StandAside => Chainloader.PluginInfos.ContainsKey(SlsId) || Chainloader.PluginInfos.ContainsKey(CllcId);
