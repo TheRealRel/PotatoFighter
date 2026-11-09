@@ -144,9 +144,14 @@ namespace PotatoFighter
 
         private static bool Beaten(string key) => key.Length > 0 && ZoneSystem.instance && ZoneSystem.instance.GetGlobalKey(key);
 
+        // TEST ONLY: pf_progress sets this for the session (-1: the world's own keys), so the odds of cleared biomes can be
+        // tried in a world where no boss is beaten, without changing the world.
+        internal static int ProgressOverride = -1;
+
         // How many biomes' bosses are beaten, counted to the furthest one (Meadows 1 after Eikthyr ... 7 after Fader).
         internal static int Progress()
         {
+            if (Diagnostics && ProgressOverride >= 0) return ProgressOverride;
             for (int i = BiomeBoss.Length - 1; i >= 0; i--)
                 if (Beaten(BiomeBoss[i])) return i + 1;
             return 0;

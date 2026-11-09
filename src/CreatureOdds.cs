@@ -21,7 +21,7 @@ namespace PotatoFighter
             var lines = new List<string>();
             var biome = Heightmap.FindBiome(player.transform.position);
             int progress = Creatures.Progress();
-            lines.Add($"[Odds] {biome}; bosses beaten (world keys): {(progress == 0 ? "none" : string.Join(", ", Bosses.Take(progress)))}; Creature levels {(Creatures.On ? "on" : "off")}, max stars {Plugin.CreatureMaxStars.Value}, star chance {Plugin.CreatureStarChance.Value}%, modifier chance {Plugin.CreatureModifierChance.Value}%");
+            lines.Add($"[Odds] {biome}; bosses beaten ({(Creatures.ProgressOverride >= 0 ? "pf_progress " + Creatures.ProgressOverride : "world keys")}): {(progress == 0 ? "none" : string.Join(", ", Bosses.Take(progress)))}; Creature levels {(Creatures.On ? "on" : "off")}, max stars {Plugin.CreatureMaxStars.Value}, star chance {Plugin.CreatureStarChance.Value}%, modifier chance {Plugin.CreatureModifierChance.Value}%");
             foreach (bool vanillaStars in new[] { true, false })
             {
                 Creatures.Chances(biome, vanillaStars, out float first, out float next, out int most, out int behind);
@@ -43,6 +43,8 @@ namespace PotatoFighter
             }
         }
 
+        internal static string[] BossNames => Bosses;
+
         // Share of spawns with 0..most stars.
         private static string Spread(float first, float next, int most)
         {
@@ -55,6 +57,38 @@ namespace PotatoFighter
                 reach *= k == 0 ? first : next;
             }
             return most == 0 ? "never starred here" : string.Join(", ", parts);
+        }
+    }
+}
+
+namespace PotatoFighter
+{
+    // TEST ONLY: pf_progress <0-7> makes PotatoFighter's creature odds act as if that many bosses were beaten, for this
+    // session only; pf_progress off goes back to the world's own keys. The world's keys are never touched.
+    internal class CreatureProgress : Jotunn.Entities.ConsoleCommand
+    {
+        public override string Name => "pf_progress";
+        public override string Help => "PotatoFighter test: pf_progress <0-7> = odds as if that many bosses were beaten (this session only, the world is untouched); pf_progress off = the world's own keys";
+
+        public override void Run(string[] args, Terminal context)
+        {
+            string text;
+            if (args.Length > 0 && args[0].Equals("off", System.StringComparison.OrdinalIgnoreCase))
+            {
+                Creatures.ProgressOverride = -1;
+                text = $"[Odds] pf_progress off: the world's own keys again ({Creatures.Progress()} bosses beaten)";
+            }
+            else if (args.Length > 0 && int.TryParse(args[0], out int n) && n >= 0 && n <= 7)
+            {
+                Creatures.ProgressOverride = n;
+                text = $"[Odds] pf_progress {n}: creature odds act as if {(n == 0 ? "no boss is" : string.Join(", ", System.Linq.Enumerable.Take(CreatureOdds.BossNames, n)) + (n == 1 ? " is" : " are"))} beaten, for this session only. New spawns and pf_odds use it; the world's keys are untouched.";
+            }
+            else
+            {
+                text = $"[Odds] pf_progress <0-7> or pf_progress off (now: {(Creatures.ProgressOverride >= 0 ? Creatures.ProgressOverride.ToString() : "off")}). 1 Eikthyr, 2 The Elder, 3 Bonemass, 4 Moder, 5 Yagluth, 6 The Queen, 7 Fader.";
+            }
+            context.AddString(text);
+            Plugin.Log.LogInfo(text);
         }
     }
 }
