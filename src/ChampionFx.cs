@@ -1,6 +1,6 @@
 // PotatoFighter - champions, round 2 (Valheim; the user's picks, 2026-11-09): the boss health bar, the roar and "NAME has
-// noticed you", element skins on the body and the corpse, enrage below 30% health (attacks come sooner) and a burst of
-// its element when it dies. Champions.Look (on every player's game) drives the skin, the roar and the enrage.
+// noticed you", enrage below 30% health (attacks come sooner) and a burst of
+// its element when it dies. Champions.Look (on every player's game) drives the roar and the enrage.
 using System.Collections.Generic;
 using System.Reflection;
 using System.Reflection.Emit;
@@ -12,7 +12,7 @@ namespace PotatoFighter
 {
     internal static class ChampionFx
     {
-        // A dedicated server draws nothing: no skins, sounds or effects there.
+        // A dedicated server draws nothing: no sounds or effects there.
         internal static bool Headless => SystemInfo.graphicsDeviceType == GraphicsDeviceType.Null;
 
         // ------------------------------------------------------------------ boss health bar
@@ -202,38 +202,7 @@ namespace PotatoFighter
             }
         }
 
-        // ------------------------------------------------------------------ death: the corpse's skin and the burst
-        // Character.OnDeath makes the corpse (Ragdoll.Setup) while it runs, on the owner: the champion's element is kept
-        // for that moment and written into the corpse's ZDO, so every player's game skins the corpse when it loads it.
-        internal static readonly int CorpseKey = "PotatoFighter_ChampionCorpse".GetStableHashCode();
-        internal static Champions.Element Dying;
-
-        [HarmonyPatch(typeof(Ragdoll), nameof(Ragdoll.Setup))]
-        internal static class CorpseMade
-        {
-            private static void Postfix(Ragdoll __instance)
-            {
-                if (Dying == Champions.Element.None) return;
-                var view = __instance.GetComponent<ZNetView>();
-                if (view && view.IsValid()) view.GetZDO().Set(CorpseKey, (int)Dying);
-                Skins.Apply(__instance.GetComponentsInChildren<SkinnedMeshRenderer>(true), Dying);
-                if (Creatures.Diagnostics) Plugin.Log.LogInfo($"[Champion] corpse {Utils.GetPrefabName(__instance.gameObject)} skinned ({Champions.ElementNames[(int)Dying]})");
-            }
-        }
-
-        [HarmonyPatch(typeof(Ragdoll), "Awake")]
-        internal static class CorpseLoaded
-        {
-            private static void Postfix(Ragdoll __instance)
-            {
-                if (!Creatures.On) return;
-                var view = __instance.GetComponent<ZNetView>();
-                if (!view || !view.IsValid() || view.IsOwner()) return;   // the owner skins it in Setup
-                var element = (Champions.Element)view.GetZDO().GetInt(CorpseKey);
-                if (element != Champions.Element.None) Skins.Apply(__instance.GetComponentsInChildren<SkinnedMeshRenderer>(true), element);
-            }
-        }
-
+        // ------------------------------------------------------------------ death: the burst
         // The burst: when a champion dies its element gathers for 1.5 s where it fell, then bursts. Any player within
         // 3 m + twice its size takes 30% of one of its hits as that element (the game then adds its own burning, frost,
         // shock, poison or spirit effect); smoke has no damage type, so its burst gives the game's own "Smoked" status
@@ -353,223 +322,6 @@ namespace PotatoFighter
                     player.Damage(hit);
                 }
                 if (Creatures.Diagnostics) Plugin.Log.LogInfo($"[Champion] burst ({Champions.ElementNames[(int)element]}) hit you: {(element == Champions.Element.Smoke ? "Smoked" : damage.ToString("0.#"))}");
-            }
-        }
-
-        // ------------------------------------------------------------------ skins
-        // Each element gets a new texture made from the creature's own (Custom/Creature material, 128-256 px), once per
-        // texture and element, then reused by every champion and corpse that uses it:
-        // fire charred and dark with glowing ember cracks; frost pale and blue with white rime; lightning storm-dark with
-        // faint pale veins; smoke sooty grey; spirit ghostly pale blue with a faint glow; poison sickly green.
-        // Cracks and veins come from the texture's own dark creases (darker than the pixels around them), rime from its
-        // raised bits, so they follow each creature's shape. The level's colour shift is left off a champion's skin, so the
-        // element shows true.
-        internal static class Skins
-        {
-            private static readonly Dictionary<long, Material> made = new Dictionary<long, Material>();
-            private static readonly HashSet<Material> ours = new HashSet<Material>();
-            private static readonly Dictionary<long, Texture2D[]> textures = new Dictionary<long, Texture2D[]>();
-            private static readonly Dictionary<int, Color32[]> sources = new Dictionary<int, Color32[]>();
-
-            private static readonly Color[] GlowColors =
-            {
-                Color.black, new Color(2.2f, 0.85f, 0.12f), Color.black, new Color(0.55f, 0.7f, 1.4f),
-                Color.black, new Color(0.12f, 0.25f, 0.6f), Color.black,
-            };
-
-            internal static void Apply(IList<SkinnedMeshRenderer> renderers, Champions.Element element)
-            {
-                if (Headless || element == Champions.Element.None || renderers == null) return;
-                foreach (var r in renderers)
-                {
-                    if (!r) continue;
-                    var mats = r.sharedMaterials;
-                    bool changed = false;
-                    for (int i = 0; i < mats.Length; i++)
-                    {
-                        var m = mats[i];
-                        if (!m || ours.Contains(m)) continue;
-                        var skin = SkinOf(m, element);
-                        if (skin) { mats[i] = skin; changed = true; }
-                    }
-                    if (changed) r.sharedMaterials = mats;
-                }
-            }
-
-            // Cached by the material's name and texture, not the material itself: each corpse gets its own copy of the
-            // creature's material from the game, and one skin serves them all.
-            private static Material SkinOf(Material m, Champions.Element element)
-            {
-                var tex = m.HasProperty("_MainTex") ? m.GetTexture("_MainTex") as Texture2D : null;
-                long key = ((long)(m.name.Replace(" (Instance)", "").GetStableHashCode() ^ (tex ? tex.GetInstanceID() : 0)) << 3) | (long)element;
-                if (made.TryGetValue(key, out var skin)) return skin;
-                made[key] = null;
-                if (!tex || !m.shader || m.shader.name != "Custom/Creature") return null;
-                var tx = TexturesOf(tex, element);
-                if (tx == null) return null;
-                skin = new Material(m) { name = m.name + " (PotatoFighter " + Champions.ElementNames[(int)element] + ")" };
-                skin.SetTexture("_MainTex", tx[0]);
-                if (skin.HasProperty("_Hue")) skin.SetFloat("_Hue", 0f);
-                if (skin.HasProperty("_Saturation")) skin.SetFloat("_Saturation", 0f);
-                if (skin.HasProperty("_Value")) skin.SetFloat("_Value", 0f);
-                if (tx[1] && skin.HasProperty("_EmissionMap"))
-                {
-                    skin.SetTexture("_EmissionMap", tx[1]);
-                    skin.SetColor("_EmissionColor", GlowColors[(int)element]);
-                }
-                made[key] = skin;
-                ours.Add(skin);
-                return skin;
-            }
-
-            private static Texture2D[] TexturesOf(Texture2D tex, Champions.Element element)
-            {
-                long key = ((long)tex.GetInstanceID() << 3) | (long)element;
-                if (textures.TryGetValue(key, out var made)) return made;
-                textures[key] = null;
-                var watch = System.Diagnostics.Stopwatch.StartNew();
-                Color32[] src;
-                try { src = Source(tex); }
-                catch (System.Exception e)
-                {
-                    Plugin.Log.LogWarning($"[Champion] couldn't read {tex.name} for a skin: {e.Message}");
-                    return null;
-                }
-                int w = tex.width, h = tex.height;
-                if (src == null || src.Length != w * h) return null;
-                var result = Recolour(src, w, h, element, out var glow);
-                var albedo = Texture(tex, result, "albedo", element);
-                var glowTex = glow != null ? Texture(tex, glow, "glow", element) : null;
-                made = new[] { albedo, glowTex };
-                textures[key] = made;
-                if (Creatures.Diagnostics) Plugin.Log.LogInfo($"[Champion] {Champions.ElementNames[(int)element]} skin from {tex.name} ({w}x{h}) in {watch.ElapsedMilliseconds} ms");
-                return made;
-            }
-
-            private static Texture2D Texture(Texture2D like, Color32[] px, string part, Champions.Element element)
-            {
-                var t = new Texture2D(like.width, like.height, TextureFormat.RGBA32, true, false)
-                {
-                    name = $"{like.name} PotatoFighter {Champions.ElementNames[(int)element]} {part}",
-                    filterMode = like.filterMode, wrapMode = like.wrapMode, anisoLevel = like.anisoLevel,
-                };
-                t.SetPixels32(px);
-                t.Apply(true, true);   // mipmaps; the pixels leave memory once on the graphics card
-                return t;
-            }
-
-            // The game's creature textures can't be read directly: a copy is drawn into a temporary render target and
-            // read back (sRGB target, so the colours come back as stored). TEST ONLY: the average colour is logged, to
-            // check against the same texture read from the game files.
-            private static Color32[] Source(Texture2D tex)
-            {
-                int id = tex.GetInstanceID();
-                if (sources.TryGetValue(id, out var px)) return px;
-                int w = tex.width, h = tex.height;
-                var rt = RenderTexture.GetTemporary(w, h, 0, RenderTextureFormat.ARGB32, RenderTextureReadWrite.sRGB);
-                var active = RenderTexture.active;
-                Graphics.Blit(tex, rt);
-                RenderTexture.active = rt;
-                var copy = new Texture2D(w, h, TextureFormat.RGBA32, false, false);
-                copy.ReadPixels(new Rect(0, 0, w, h), 0, 0, false);
-                copy.Apply(false);
-                RenderTexture.active = active;
-                RenderTexture.ReleaseTemporary(rt);
-                px = copy.GetPixels32();
-                Object.Destroy(copy);
-                sources[id] = px;
-                if (Creatures.Diagnostics)
-                {
-                    double r = 0, g = 0, b = 0, a = 0, rb = 0, gb = 0, bb = 0;
-                    int half = w * (h / 2);
-                    for (int i = 0; i < px.Length; i++)
-                    {
-                        r += px[i].r; g += px[i].g; b += px[i].b; a += px[i].a;
-                        if (i < half) { rb += px[i].r; gb += px[i].g; bb += px[i].b; }
-                    }
-                    int n = px.Length;
-                    Plugin.Log.LogInfo($"[Champion] read {tex.name} {w}x{h} (readable {tex.isReadable}): average RGBA {r / n:0.0} {g / n:0.0} {b / n:0.0} {a / n:0.0}; bottom half RGB {rb / half:0.0} {gb / half:0.0} {bb / half:0.0}");
-                }
-                return px;
-            }
-
-            private static Color32[] Recolour(Color32[] src, int w, int h, Champions.Element element, out Color32[] glow)
-            {
-                int n = w * h;
-                var lum = new float[n];
-                double sum = 0; int count = 0;
-                for (int i = 0; i < n; i++)
-                {
-                    var c = src[i];
-                    lum[i] = (0.3f * c.r + 0.59f * c.g + 0.11f * c.b) / 255f;
-                    if (c.a > 127) { sum += lum[i]; count++; }
-                }
-                float average = Mathf.Max(0.02f, count > 0 ? (float)(sum / count) : 0.5f);
-                var local = Blur(lum, w, h, Mathf.Max(1, w / 64));
-                var outPx = new Color32[n];
-                bool glows = element == Champions.Element.Fire || element == Champions.Element.Lightning || element == Champions.Element.Spirit;
-                glow = glows ? new Color32[n] : null;
-                for (int i = 0; i < n; i++)
-                {
-                    var s = src[i];
-                    var orig = new Color(s.r / 255f, s.g / 255f, s.b / 255f);
-                    float l = lum[i], m = Mathf.Max(local[i], 0.02f);
-                    float ln = Mathf.Clamp01(l / (2f * average));   // the texture's own average brightness becomes 0.5
-                    float crease = Mathf.Clamp01((m - l) / m * 2.5f), ridge = Mathf.Clamp01((l - m) / m * 2.5f);
-                    float vein = crease * Mathf.Sqrt(crease);
-                    Color c; float g = 0f;
-                    switch (element)
-                    {
-                        case Champions.Element.Fire:
-                            c = Color.Lerp(new Color(0.20f, 0.13f, 0.10f) * (0.35f + 0.9f * ln), new Color(1f, 0.42f, 0.10f), vein * 0.85f);
-                            g = vein;
-                            break;
-                        case Champions.Element.Frost:
-                            c = Color.Lerp(orig, new Color(0.72f, 0.86f, 1f) * (0.45f + 0.7f * ln), 0.8f);
-                            c = Color.Lerp(c, new Color(0.94f, 0.97f, 1f), ridge * 0.75f);
-                            break;
-                        case Champions.Element.Lightning:
-                            c = Color.Lerp(new Color(0.28f, 0.30f, 0.40f) * (0.35f + 0.8f * ln), new Color(0.80f, 0.88f, 1f), vein * 0.6f);
-                            g = vein * 0.6f;
-                            break;
-                        case Champions.Element.Smoke:
-                            c = new Color(0.34f, 0.33f, 0.32f) * (0.3f + 0.9f * ln) * (1f - 0.45f * crease);
-                            break;
-                        case Champions.Element.Spirit:
-                            c = Color.Lerp(new Color(l, l, l), new Color(0.62f, 0.78f, 1f) * (0.5f + 0.65f * ln), 0.85f);
-                            g = 0.35f * ln + 0.4f * vein;
-                            break;
-                        default:   // poison
-                            c = Color.Lerp(orig, new Color(0.46f, 0.66f, 0.18f) * (0.4f + 0.75f * ln), 0.8f);
-                            c = Color.Lerp(c, new Color(0.20f, 0.26f, 0.06f), crease * 0.6f);
-                            break;
-                    }
-                    outPx[i] = new Color32((byte)(Mathf.Clamp01(c.r) * 255f), (byte)(Mathf.Clamp01(c.g) * 255f), (byte)(Mathf.Clamp01(c.b) * 255f), s.a);
-                    if (glows) { byte v = (byte)(Mathf.Clamp01(g) * 255f); glow[i] = new Color32(v, v, v, 255); }
-                }
-                return outPx;
-            }
-
-            // Average of the pixels within `radius` (a box, edges clamped), in two passes.
-            private static float[] Blur(float[] v, int w, int h, int radius)
-            {
-                var tmp = new float[v.Length];
-                var res = new float[v.Length];
-                for (int y = 0; y < h; y++)
-                    for (int x = 0; x < w; x++)
-                    {
-                        float s = 0f; int k = 0;
-                        for (int d = -radius; d <= radius; d++) { int xx = Mathf.Clamp(x + d, 0, w - 1); s += v[y * w + xx]; k++; }
-                        tmp[y * w + x] = s / k;
-                    }
-                for (int y = 0; y < h; y++)
-                    for (int x = 0; x < w; x++)
-                    {
-                        float s = 0f; int k = 0;
-                        for (int d = -radius; d <= radius; d++) { int yy = Mathf.Clamp(y + d, 0, h - 1); s += tmp[yy * w + x]; k++; }
-                        res[y * w + x] = s / k;
-                    }
-                return res;
             }
         }
     }

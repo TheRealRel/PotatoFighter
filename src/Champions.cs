@@ -170,8 +170,7 @@ namespace PotatoFighter
             }
         }
 
-        // On the owner: the corpse made during OnDeath gets the champion's skin (ChampionFx.CorpseMade), and an untamed
-        // champion bursts (ChampionFx.SendBurst). The finalizer clears the corpse note even if something in OnDeath throws.
+        // On the owner, an untamed champion bursts (ChampionFx.SendBurst).
         [HarmonyPatch(typeof(Character), nameof(Character.OnDeath))]
         internal static class Death
         {
@@ -183,11 +182,8 @@ namespace PotatoFighter
                 Plugin.Log.LogInfo($"[Champion] {NameOf(__instance)} ({Utils.GetPrefabName(__instance.gameObject)}, {ElementNames[(int)element]}) died at ({p.x:0}, {p.z:0})");
                 var view = Creatures.View(__instance);
                 if (!view || !view.IsValid() || !view.IsOwner()) return;
-                ChampionFx.Dying = element;
                 if (!__instance.IsTamed()) ChampionFx.SendBurst(__instance, element);
             }
-
-            private static void Finalizer() => ChampionFx.Dying = Element.None;
         }
 
         // ------------------------------------------------------------------ look
@@ -242,7 +238,6 @@ namespace PotatoFighter
             private Vector3 lastSet;
             private float next;
             private int made;
-            private SkinnedMeshRenderer[] renderers;
             private bool alerted, enraged;
             private MonsterAI ai;
             private float minInterval;
@@ -251,7 +246,6 @@ namespace PotatoFighter
             {
                 character = GetComponent<Character>();
                 Resist(character, Get(character));
-                renderers = GetComponentsInChildren<SkinnedMeshRenderer>(true);
                 alerted = Creatures.Zdo(character)?.GetBool(ZDOVars.s_alert) ?? false;   // already alert when loaded: no roar
                 ai = GetComponent<MonsterAI>();
                 if (ai) minInterval = ai.m_minAttackInterval;
@@ -263,8 +257,6 @@ namespace PotatoFighter
                 next = Time.time + 0.5f;
                 var element = Get(character);
                 if (element == Element.None || !Creatures.On) { Destroy(this); return; }
-                // The element's skin (again whenever the game has put its own material back, e.g. when a level is set).
-                ChampionFx.Skins.Apply(renderers, element);
                 // Roar: it has just turned alert (the game's synced flag), you're near, and it isn't tame.
                 var zdo = Creatures.Zdo(character);
                 bool alertNow = zdo != null && zdo.GetBool(ZDOVars.s_alert);
