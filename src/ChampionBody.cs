@@ -305,6 +305,8 @@ namespace PotatoFighter
             internal List<Renderer> hidden = new List<Renderer>();
             internal LODGroup lod;
             internal Champions.Element element;
+            internal Animator animator;
+            internal AnimatorCullingMode culling;
         }
 
         // Finds the game's skinned body among the object's renderers (the one whose bones carry every name the file
@@ -385,6 +387,19 @@ namespace PotatoFighter
             }
             else hide.Add(game);
             foreach (var r in hide) if (r.enabled) { r.enabled = false; worn.hidden.Add(r); }
+            // The creature's Animator (the Greydwarf's: Cull Update Transforms) stops moving the bones while it thinks
+            // its renderers can't be seen, and it only knows the game's own, now switched off: the body stood frozen in
+            // its first pose and slid along the ground, with no attacks (test-c3, the user's recording). It animates
+            // always while it wears a new body (champions are rare), and gets its own setting back when it's taken off.
+            if (!corpse)
+            {
+                worn.animator = game.GetComponentInParent<Animator>();
+                if (worn.animator)
+                {
+                    worn.culling = worn.animator.cullingMode;
+                    worn.animator.cullingMode = AnimatorCullingMode.AlwaysAnimate;
+                }
+            }
             if (Creatures.Diagnostics)
             {
                 // TEST ONLY: the file's bindposes against the game mesh's own, by bone name.
@@ -401,7 +416,7 @@ namespace PotatoFighter
                 }
                 var hiddenNames = new List<string>();
                 foreach (var r in worn.hidden) hiddenNames.Add(r.name);
-                Plugin.Log.LogInfo($"[Champion] {(corpse ? "corpse" : "body")} {file} ({Champions.ElementNames[(int)element]}) on {Utils.GetPrefabName(owner)}: {names.Length} bones from {game.name}, bindposes vs the game's: max {diff:0.######}, LOD group {(worn.lod ? "yes" : "no")}, switched off: {string.Join(", ", hiddenNames)}");
+                Plugin.Log.LogInfo($"[Champion] {(corpse ? "corpse" : "body")} {file} ({Champions.ElementNames[(int)element]}) on {Utils.GetPrefabName(owner)}: {names.Length} bones from {game.name}, bindposes vs the game's: max {diff:0.######}, LOD group {(worn.lod ? "yes" : "no")}, switched off: {string.Join(", ", hiddenNames)}, animator {(worn.animator ? worn.culling + " -> " + worn.animator.cullingMode : (corpse ? "none (corpse)" : "NOT FOUND"))}");
             }
             return worn;
         }
@@ -411,6 +426,7 @@ namespace PotatoFighter
             var worn = owner ? owner.GetComponent<Worn>() : null;
             if (!worn) return;
             foreach (var r in worn.hidden) if (r) r.enabled = true;
+            if (worn.animator) worn.animator.cullingMode = worn.culling;
             if (worn.lod)
             {
                 var lods = worn.lod.GetLODs();
