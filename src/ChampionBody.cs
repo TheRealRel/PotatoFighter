@@ -25,6 +25,23 @@ namespace PotatoFighter
 
         internal static bool Has(Character c) => c && Files.ContainsKey(Utils.GetPrefabName(c.gameObject));
 
+        // The element look in its big claw hand (the user, 2026-11-11 01:14, after test-c5: the game's whole-body burning
+        // and poison looks "looked very generic", and by day the body was lost in them: "concentrate the fire, and
+        // centralize it on its larger palm"). Palm = the hand bone r_hand plus this offset in the bone's own space: 60% of
+        // the way from the bone to the centre of the claws (in the claws' grip; from the model's own claw vertices). The
+        // look there is the same game look, smaller: PalmShare x the size the whole-body look had (radius x 2).
+        private const string PalmBone = "r_hand";
+        private static readonly Vector3 PalmOffset = new Vector3(0.004071f, 0.002596f, -0.000981f);
+        internal const float PalmShare = 0.22f;
+        // The stone it throws carries the look too (the user: "add a fire effect to the thrown rock"), at this size.
+        internal const float ThrownLook = 0.25f;
+
+        internal static Transform Palm(Character c)
+        {
+            var worn = c ? c.GetComponent<Worn>() : null;
+            return worn ? worn.palm : null;
+        }
+
         private class Data
         {
             internal string[] bones, corpseBones;
@@ -307,6 +324,7 @@ namespace PotatoFighter
             internal Champions.Element element;
             internal Animator animator;
             internal AnimatorCullingMode culling;
+            internal Transform palm;
         }
 
         // Finds the game's skinned body among the object's renderers (the one whose bones carry every name the file
@@ -393,6 +411,15 @@ namespace PotatoFighter
             // always while it wears a new body (champions are rare), and gets its own setting back when it's taken off.
             if (!corpse)
             {
+                for (int i = 0; i < names.Length; i++)
+                    if (names[i] == PalmBone)
+                    {
+                        var palm = new GameObject("PotatoFighter_Palm").transform;
+                        palm.SetParent(bones[i], false);
+                        palm.localPosition = PalmOffset;
+                        palm.localRotation = Quaternion.identity;
+                        worn.palm = palm;
+                    }
                 worn.animator = game.GetComponentInParent<Animator>();
                 if (worn.animator)
                 {
@@ -441,6 +468,7 @@ namespace PotatoFighter
                 worn.lod.SetLODs(lods);
             }
             if (worn.body) Object.Destroy(worn.body.gameObject);
+            if (worn.palm) Object.Destroy(worn.palm.gameObject);
             Object.Destroy(worn);
         }
 
@@ -492,5 +520,49 @@ namespace PotatoFighter
                 Dress(__instance.gameObject, Load(file), file, element, true);
             }
         }
-    }
+    
+        // ------------------------------------------------------------------ the thrown stone
+        // A champion with a new body throws its stones with its element on them. The owner's Projectile.Setup marks the
+        // projectile's ZDO; every other player's game sees the mark when the projectile loads (Awake).
+        private static readonly int ProjectileKey = "PotatoFighter_ChampionProjectile".GetStableHashCode();
+
+        private static void Carry(Projectile p, Champions.Element element)
+        {
+            if (ChampionFx.Headless || !Plugin.ChampionEffects.Value || p.transform.Find("PotatoFighter_ThrownLook")) return;
+            var template = Champions.Template(element);
+            if (!template) return;
+            var look = Object.Instantiate(template, p.transform.position, p.transform.rotation);
+            look.name = "PotatoFighter_ThrownLook";
+            look.transform.localScale = Vector3.one * ThrownLook;
+            look.transform.SetParent(p.transform, true);
+            if (Creatures.Diagnostics) Plugin.Log.LogInfo($"[Champion] thrown {Utils.GetPrefabName(p.gameObject)} carries {Champions.ElementNames[(int)element]}");
+        }
+
+        [HarmonyPatch(typeof(Projectile), nameof(Projectile.Setup))]
+        internal static class Thrown
+        {
+            private static void Postfix(Projectile __instance, Character owner)
+            {
+                if (!Creatures.On || !owner || !Has(owner)) return;
+                var element = Champions.Get(owner);
+                if (element == Champions.Element.None) return;
+                var view = __instance.GetComponent<ZNetView>();
+                if (view && view.IsValid()) view.GetZDO().Set(ProjectileKey, (int)element);
+                Carry(__instance, element);
+            }
+        }
+
+        [HarmonyPatch(typeof(Projectile), "Awake")]
+        internal static class ThrownLoaded
+        {
+            private static void Postfix(Projectile __instance)
+            {
+                if (!Creatures.On) return;
+                var view = __instance.GetComponent<ZNetView>();
+                if (!view || !view.IsValid()) return;
+                var element = (Champions.Element)view.GetZDO().GetInt(ProjectileKey);
+                if (element != Champions.Element.None) Carry(__instance, element);   // a new one on its owner: Thrown does it
+            }
+        }
+}
 }

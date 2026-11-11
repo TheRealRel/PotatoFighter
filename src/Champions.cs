@@ -295,10 +295,14 @@ namespace PotatoFighter
                     {
                         // TEST ONLY log: a look made again means the game's effect ended by itself.
                         if (Creatures.Diagnostics && made++ > 0 && made <= 4) Plugin.Log.LogInfo($"[Champion] {NameOf(character)}'s {ElementNames[(int)element]} look ended by itself and was made again ({made - 1})");
-                        effect = Instantiate(template, character.GetCenterPoint(), transform.rotation);
-                        float scale = character.GetRadius() * 2f;
+                        // With a new body the look sits in its big claw hand, smaller (ChampionBody.Palm); otherwise
+                        // on the whole creature, as the game puts a status effect's look.
+                        var palm = ChampionBody.Palm(character);
+                        float scale = character.GetRadius() * 2f * (palm ? ChampionBody.PalmShare : 1f);
+                        effect = Instantiate(template, palm ? palm.position : character.GetCenterPoint(), palm ? palm.rotation : transform.rotation);
                         effect.transform.localScale = new Vector3(scale, scale, scale);
-                        effect.transform.SetParent(transform, true);
+                        effect.transform.SetParent(palm ? palm : transform, true);
+                        if (Creatures.Diagnostics && palm && made == 1) Plugin.Log.LogInfo($"[Champion] {NameOf(character)}'s {ElementNames[(int)element]} look in its palm: size {scale:0.###} (radius {character.GetRadius():0.###})");
                     }
                 }
                 else if (!show && effect) Destroy(effect);
