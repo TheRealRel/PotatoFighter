@@ -279,7 +279,7 @@ namespace PotatoFighter
                     if (ai) ai.m_minAttackInterval = enrage ? minInterval * ChampionFx.EnrageInterval : minInterval;
                     if (Creatures.Diagnostics) Plugin.Log.LogInfo($"[Champion] {NameOf(character)} {(enrage ? "is enraged" : "calms down")} at {character.GetHealthPercentage():P0} health");
                 }
-                // 25% bigger, 75% with a new body (not in dungeons). The game sets its own size outright when a level is
+                // 25% bigger (ChampionBody.Growth with a new body; also 25% now) (not in dungeons). The game sets its own size outright when a level is
                 // set, so this only grows again when something else has changed the size since.
                 if (transform.position.y < DungeonHeight && transform.localScale != lastSet)
                 {

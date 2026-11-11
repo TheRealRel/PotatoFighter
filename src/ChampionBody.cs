@@ -2,9 +2,11 @@
 // creature that has a body file gets that body instead of its own: a Meshy model reduced to the game's look (3,000
 // triangles, a 256 px point-filtered texture), skinned to the creature's own bones, so the game's animations, attacks,
 // hit areas and AI are unchanged. The game's own renderers are switched off and the new one joins the creature's LOD
-// group (the game hides creatures with no owner through it). Its glowing cracks and eyes take the champion's element
-// colour; smoke champions get dark cracks and no glow. The corpse gets the same body on the ragdoll's own bones.
-// Made offline (potatofighter-champion-models.md): assets/champion_<creature>.body, format PFB1.
+// group (the game hides creatures with no owner through it). Its cracks are carved into the bark (a one-texel glowing
+// core in darkened groove walls, with a normal map) and glow in the champion's element colour; smoke champions get dark
+// cracks and no glow. Its eyes are shapes like the game's own (two small glowing almonds in dark sockets, the game's eye
+// material), in the element's colour. The corpse gets the same body (without the eye glow) on the ragdoll's own bones.
+// Made offline (potatofighter-champion-models.md, potatofighter-test-c4.md): assets/champion_<creature>.body, PFB2.
 using System.Collections.Generic;
 using System.IO;
 using HarmonyLib;
@@ -15,11 +17,11 @@ namespace PotatoFighter
 {
     internal static class ChampionBody
     {
-        // Prefab name -> body file. Size of a champion with a new body: the user's pick from the size lineup against the
-        // game's Greydwarf Brute (1.5x), 2026-11-10 19:02: "1.75 for now". Other champions keep Champions' 25%.
+        // Prefab name -> body file. Size of a champion with a new body: the user, 2026-11-10 22:04, after seeing 1.75 in
+        // game: "Reduce the size down to 1.25 or so" (the same 25% as other champions).
         private static readonly Dictionary<string, string> Files = new Dictionary<string, string> { { "Greydwarf", "champion_greydwarf" } };
         private static readonly Dictionary<string, string> Corpses = new Dictionary<string, string> { { "Greydwarf_ragdoll", "champion_greydwarf" } };
-        internal const float Growth = 1.75f;
+        internal const float Growth = 1.25f;
 
         internal static bool Has(Character c) => c && Files.ContainsKey(Utils.GetPrefabName(c.gameObject));
 
@@ -29,11 +31,13 @@ namespace PotatoFighter
             internal Matrix4x4[] bind, corpseBind;
             internal Mesh mesh, corpseMesh;
             internal Color32[] colour;
-            internal byte[] mask;
+            internal byte[] mask;                  // glow: 255 the crack's core, 64 its walls, 0 elsewhere
+            internal Texture2D normalMap;
             internal int size;
             internal float grow;
             internal Texture2D glowMap;
             internal readonly Dictionary<Champions.Element, Material> materials = new Dictionary<Champions.Element, Material>();
+            internal readonly Dictionary<Champions.Element, Material> eyes = new Dictionary<Champions.Element, Material>();
         }
 
         private static readonly Dictionary<string, Data> loaded = new Dictionary<string, Data>();
@@ -48,9 +52,9 @@ namespace PotatoFighter
             {
                 using (var r = new BinaryReader(File.OpenRead(path)))
                 {
-                    if (new string(r.ReadChars(4)) != "PFB1") { Plugin.Log.LogWarning("[Champion] " + path + " isn't a body file."); return null; }
+                    if (new string(r.ReadChars(4)) != "PFB2") { Plugin.Log.LogWarning("[Champion] " + path + " isn't a body file of this version."); return null; }
                     data = new Data();
-                    int vertices = r.ReadInt32(), indices = r.ReadInt32(), bones = r.ReadInt32();
+                    int vertices = r.ReadInt32(), indices = r.ReadInt32(), eyeIndices = r.ReadInt32(), bones = r.ReadInt32();
                     data.grow = r.ReadSingle();
                     data.bones = new string[bones];
                     for (int i = 0; i < bones; i++) data.bones[i] = r.ReadString();
@@ -61,21 +65,27 @@ namespace PotatoFighter
                     for (int i = 0; i < vertices; i++) uvs[i] = new Vector2(r.ReadSingle(), r.ReadSingle());
                     var triangles = new int[indices];
                     for (int i = 0; i < indices; i++) triangles[i] = r.ReadInt32();
+                    var eyeTriangles = new int[eyeIndices];
+                    for (int i = 0; i < eyeIndices; i++) eyeTriangles[i] = r.ReadInt32();
                     var weights = ReadWeights(r, vertices);
-                    data.mesh = MakeMesh(file, positions, normals, uvs, triangles, weights, data.bind);
+                    data.mesh = MakeMesh(file, positions, normals, uvs, triangles, eyeTriangles, weights, data.bind);
                     int corpseBones = r.ReadInt32();
                     data.corpseBones = new string[corpseBones];
                     for (int i = 0; i < corpseBones; i++) data.corpseBones[i] = r.ReadString();
                     data.corpseBind = ReadMatrices(r, corpseBones);
                     var corpsePositions = ReadVectors(r, vertices);
                     var corpseWeights = ReadWeights(r, vertices);
-                    data.corpseMesh = MakeMesh(file + "_corpse", corpsePositions, normals, uvs, triangles, corpseWeights, data.corpseBind);
+                    data.corpseMesh = MakeMesh(file + "_corpse", corpsePositions, normals, uvs, triangles, null, corpseWeights, data.corpseBind);
                     int w = r.ReadInt32(), h = r.ReadInt32();
                     data.size = w;
                     var bytes = r.ReadBytes(w * h * 4);
                     data.colour = new Color32[w * h];
                     for (int i = 0; i < w * h; i++) data.colour[i] = new Color32(bytes[i * 4], bytes[i * 4 + 1], bytes[i * 4 + 2], bytes[i * 4 + 3]);
                     data.mask = r.ReadBytes(w * h);
+                    var nbytes = r.ReadBytes(w * h * 4);
+                    var npixels = new Color32[w * h];
+                    for (int i = 0; i < w * h; i++) npixels[i] = new Color32(nbytes[i * 4], nbytes[i * 4 + 1], nbytes[i * 4 + 2], nbytes[i * 4 + 3]);
+                    data.normalMap = Texture(file + "_normal", w, npixels, true);
                 }
             }
             catch (System.Exception e)
@@ -87,7 +97,7 @@ namespace PotatoFighter
             for (int i = 0; i < glowPixels.Length; i++) { byte v = data.mask[i]; glowPixels[i] = new Color32(v, v, v, 255); }
             data.glowMap = Texture(file + "_glow", data.size, glowPixels);
             loaded[file] = data;
-            if (Creatures.Diagnostics) Plugin.Log.LogInfo($"[Champion] body {file}: {data.mesh.vertexCount} vertices, {data.mesh.triangles.Length / 3} triangles, {data.bones.Length} bones, corpse {data.corpseBones.Length} bones, texture {data.size} px");
+            if (Creatures.Diagnostics) Plugin.Log.LogInfo($"[Champion] body {file}: {data.mesh.vertexCount} vertices, {data.mesh.GetTriangles(0).Length / 3} triangles, eyes {data.mesh.GetTriangles(1).Length / 3} triangles, {data.bones.Length} bones, corpse {data.corpseBones.Length} bones, texture {data.size} px with a normal map");
             return data;
         }
 
@@ -121,23 +131,29 @@ namespace PotatoFighter
             return w;
         }
 
-        private static Mesh MakeMesh(string name, Vector3[] positions, Vector3[] normals, Vector2[] uvs, int[] triangles, BoneWeight[] weights, Matrix4x4[] bind)
+        // The body is submesh 0; the eyes (when given) submesh 1. Tangents for the normal map are Unity's own.
+        private static Mesh MakeMesh(string name, Vector3[] positions, Vector3[] normals, Vector2[] uvs, int[] triangles, int[] eyeTriangles, BoneWeight[] weights, Matrix4x4[] bind)
         {
             var mesh = new Mesh { name = "PotatoFighter_" + name };
             mesh.vertices = positions;
             mesh.normals = normals;
             mesh.uv = uvs;
-            mesh.triangles = triangles;
+            mesh.subMeshCount = eyeTriangles != null ? 2 : 1;
+            mesh.SetTriangles(triangles, 0);
+            if (eyeTriangles != null) mesh.SetTriangles(eyeTriangles, 1);
             mesh.boneWeights = weights;
             mesh.bindposes = bind;
+            mesh.RecalculateTangents();
             mesh.RecalculateBounds();
             return mesh;
         }
 
         // Sharp, unblended pixels like the game's creature textures. Rows are stored bottom to top, as Unity reads them.
-        private static Texture2D Texture(string name, int size, Color32[] pixels)
+        // The normal map is linear, X in alpha and Y in green with red at full (reads right whether the shader unpacks RG
+        // or AG, like the Kraken Axe's).
+        private static Texture2D Texture(string name, int size, Color32[] pixels, bool linear = false)
         {
-            var t = new Texture2D(size, size, TextureFormat.RGBA32, true, false) { name = "PotatoFighter_" + name, filterMode = FilterMode.Point, wrapMode = TextureWrapMode.Clamp };
+            var t = new Texture2D(size, size, TextureFormat.RGBA32, true, linear) { name = "PotatoFighter_" + name, filterMode = FilterMode.Point, wrapMode = TextureWrapMode.Clamp };
             t.SetPixels32(pixels);
             t.Apply(true, true);
             return t;
@@ -213,7 +229,7 @@ namespace PotatoFighter
             var hue = Hues[(int)element];
             for (int i = 0; i < pixels.Length; i++)
             {
-                if (data.mask[i] == 0) continue;
+                if (data.mask[i] != 255) continue;   // the crack's core; its walls are already darkened in the texture
                 var p = pixels[i];
                 pixels[i] = element == Champions.Element.Smoke
                     ? new Color32((byte)(p.r * SmokeCrack), (byte)(p.g * SmokeCrack), (byte)(p.b * SmokeCrack), 255)
@@ -223,13 +239,44 @@ namespace PotatoFighter
             m.SetTexture("_MainTex", Texture($"{file}_{Champions.ElementNames[(int)element]}", data.size, pixels));
             m.mainTextureScale = Vector2.one;
             m.mainTextureOffset = Vector2.zero;
-            if (m.HasProperty("_BumpMap")) m.SetTexture("_BumpMap", null);
-            m.DisableKeyword("_NORMALMAP");
+            if (m.HasProperty("_BumpMap")) m.SetTexture("_BumpMap", data.normalMap);
             if (m.HasProperty("_MetallicGlossMap")) m.SetTexture("_MetallicGlossMap", null);
             foreach (var p in new[] { "_Hue", "_Saturation", "_Value" }) if (m.HasProperty(p)) m.SetFloat(p, 0f);
             m.SetTexture("_EmissionMap", data.glowMap);
             m.SetColor("_EmissionColor", Glow(element, Bloom()));
             data.materials[element] = m;
+            return m;
+        }
+
+        // The eyes: a copy of the game's own eye material (the Greydwarf's eye_blue: Standard with emission), coloured the
+        // way the game colours its eyes: colour = hue x 0.875, glow = hue x 2.96 (eye_blue, eye_red, eye_yellow and
+        // eye_shaman are all built that way). Smoke: dim ash (no game eye of that kind; our choice).
+        private static readonly Color SmokeEye = new Color(0.62f, 0.56f, 0.50f);
+
+        private static Material EyeMaterialFor(Data data, Material source, Material body, Champions.Element element, string file)
+        {
+            if (data.eyes.TryGetValue(element, out var made) && made) return made;
+            bool smoke = element == Champions.Element.Smoke;
+            var hue = smoke ? SmokeEye : Hues[(int)element];
+            float strength = smoke ? 1.2f : 2.96f;
+            Material m;
+            if (source && source.HasProperty("_EmissionColor"))
+            {
+                m = new Material(source);
+                m.EnableKeyword("_EMISSION");
+            }
+            else
+            {
+                // no game eye to copy: the body's material, plain white, glowing
+                m = new Material(body);
+                m.SetTexture("_MainTex", Texture2D.whiteTexture);
+                m.SetTexture("_EmissionMap", Texture2D.whiteTexture);
+                if (m.HasProperty("_BumpMap")) m.SetTexture("_BumpMap", null);
+            }
+            m.name = $"PotatoFighter_{file}_eyes_{Champions.ElementNames[(int)element]}";
+            m.SetColor("_Color", new Color(hue.r * 0.875f, hue.g * 0.875f, hue.b * 0.875f, 1f));
+            m.SetColor("_EmissionColor", new Color(hue.r * strength, hue.g * strength, hue.b * strength, 1f));
+            data.eyes[element] = m;
             return m;
         }
 
@@ -303,7 +350,16 @@ namespace PotatoFighter
             body.localBounds = new Bounds(b0.center, b0.size * data.grow);
             body.shadowCastingMode = game.shadowCastingMode;
             body.receiveShadows = game.receiveShadows;
-            body.sharedMaterial = MaterialFor(data, game.sharedMaterial, element, file);
+            var bodyMaterial = MaterialFor(data, game.sharedMaterial, element, file);
+            if (corpse) body.sharedMaterial = bodyMaterial;
+            else
+            {
+                Material eyeSource = null;   // the game's eye planes (Plane, Plane.001) carry eye_blue
+                foreach (var r in owner.GetComponentsInChildren<Renderer>(true))
+                    if (r && r != game && r.name.StartsWith("Plane") && r.sharedMaterial) { eyeSource = r.sharedMaterial; break; }
+                body.sharedMaterials = new[] { bodyMaterial, EyeMaterialFor(data, eyeSource, bodyMaterial, element, file) };
+                if (Creatures.Diagnostics) Plugin.Log.LogInfo($"[Champion] eyes from {(eyeSource ? eyeSource.name + " (" + eyeSource.shader.name + ")" : "no game eye: the body material")}");
+            }
             worn.body = body;
             // The game's renderers in the same LOD group (the Greydwarf: body, back stone, both eyes; its corpse: body and
             // stone) are switched off; the new body takes their place in the group.
