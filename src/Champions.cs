@@ -178,12 +178,15 @@ namespace PotatoFighter
             {
                 if (!Creatures.On || !Is(__instance)) return;
                 var element = Get(__instance);
+                ChampionBody.Dying = element;                       // its corpse gets its body (Ragdoll.Setup runs inside OnDeath)
                 var p = __instance.transform.position;
                 Plugin.Log.LogInfo($"[Champion] {NameOf(__instance)} ({Utils.GetPrefabName(__instance.gameObject)}, {ElementNames[(int)element]}) died at ({p.x:0}, {p.z:0})");
                 var view = Creatures.View(__instance);
                 if (!view || !view.IsValid() || !view.IsOwner()) return;
                 if (!__instance.IsTamed()) ChampionFx.SendBurst(__instance, element);
             }
+
+            private static void Finalizer() => ChampionBody.Dying = Element.None;
         }
 
         // ------------------------------------------------------------------ look
@@ -240,7 +243,7 @@ namespace PotatoFighter
             private int made;
             private bool alerted, enraged;
             private MonsterAI ai;
-            private float minInterval;
+            private float minInterval, growth = Growth;
 
             private void Start()
             {
@@ -249,6 +252,8 @@ namespace PotatoFighter
                 alerted = Creatures.Zdo(character)?.GetBool(ZDOVars.s_alert) ?? false;   // already alert when loaded: no roar
                 ai = GetComponent<MonsterAI>();
                 if (ai) minInterval = ai.m_minAttackInterval;
+                ChampionBody.Wear(character, Get(character));   // a new body, for creatures that have one (ChampionBody)
+                growth = ChampionBody.Has(character) ? ChampionBody.Growth : Growth;
             }
 
             private void Update()
@@ -274,13 +279,14 @@ namespace PotatoFighter
                     if (ai) ai.m_minAttackInterval = enrage ? minInterval * ChampionFx.EnrageInterval : minInterval;
                     if (Creatures.Diagnostics) Plugin.Log.LogInfo($"[Champion] {NameOf(character)} {(enrage ? "is enraged" : "calms down")} at {character.GetHealthPercentage():P0} health");
                 }
-                // 25% bigger (not in dungeons). The game sets its own size outright when a level is set, so this only
-                // grows again when something else has changed the size since.
+                // 25% bigger, 75% with a new body (not in dungeons). The game sets its own size outright when a level is
+                // set, so this only grows again when something else has changed the size since.
                 if (transform.position.y < DungeonHeight && transform.localScale != lastSet)
                 {
-                    transform.localScale *= Growth;
+                    transform.localScale *= growth;
                     lastSet = transform.localScale;
                 }
+                ChampionBody.Refresh();   // the body's glow follows the bloom setting
                 bool show = Plugin.ChampionEffects.Value && !character.IsDead() && !ChampionFx.Headless;   // a dedicated server draws nothing
                 if (show && !effect)
                 {
@@ -301,6 +307,7 @@ namespace PotatoFighter
             private void OnDestroy()
             {
                 if (effect) Destroy(effect);
+                ChampionBody.Undress(gameObject);
             }
         }
     }
