@@ -125,13 +125,43 @@ namespace PotatoFighter
             Champions.Make(c, Mathf.Max(most, 2), element);
             var zdo = Creatures.Zdo(c);
             if (zdo != null) Made.Add(zdo.m_uid);
-            Say(context, $"[Champion] pf_champion: {Champions.NameOf(c)} ({prefabName}, {Champions.ElementNames[(int)Champions.Get(c)]}, {c.GetLevel() - 1} stars, {Creatures.Get(c)}) 12 m in front of you");
+            Say(context, $"[Champion] pf_champion: {Champions.NameOf(c)} ({prefabName}, {Champions.ElementNames[(int)Champions.Get(c)]}, {c.GetLevel() - 1} stars, {Creatures.Get(c)}) 12 m in front of you (frame {Time.frameCount})");
         }
 
         internal static void Say(Terminal context, string text)
         {
             context.AddString(text);
             Plugin.Log.LogInfo(text);
+        }
+    }
+
+    // TEST ONLY: pf_burst [element] shows a champion's death burst 8 m in front of you without a champion (hurts nobody);
+    // with no element, all six, one every 4 s.
+    internal class ChampionBurst : Jotunn.Entities.ConsoleCommand
+    {
+        public override string Name => "pf_burst";
+        public override string Help => "PotatoFighter test: pf_burst [fire|frost|lightning|smoke|spirit|poison] = a death burst 8 m in front of you (no element: all six, 4 s apart)";
+
+        public override void Run(string[] args, Terminal context)
+        {
+            if (args.Length == 0)
+            {
+                if (Player.m_localPlayer) Player.m_localPlayer.StartCoroutine(All());
+                ChampionCommand.Say(context, "[Champion] pf_burst: all six, 4 s apart: fire, frost, lightning, smoke, spirit, poison");
+                return;
+            }
+            int index = System.Array.FindIndex(Champions.ElementNames, n => n.Length > 0 && n.Equals(args[0], System.StringComparison.OrdinalIgnoreCase));
+            if (index < 0) { ChampionCommand.Say(context, $"[Champion] pf_burst: no element called {args[0]} (fire, frost, lightning, smoke, spirit, poison)"); return; }
+            ChampionCommand.Say(context, "[Champion] pf_burst: " + ChampionFx.TestBurst((Champions.Element)index));
+        }
+
+        private static System.Collections.IEnumerator All()
+        {
+            for (int i = 1; i < Champions.ElementNames.Length; i++)
+            {
+                Plugin.Log.LogInfo("[Champion] pf_burst: " + ChampionFx.TestBurst((Champions.Element)i));
+                yield return new WaitForSeconds(4f);
+            }
         }
     }
 

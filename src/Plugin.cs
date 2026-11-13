@@ -105,7 +105,7 @@ namespace PotatoFighter
             try { EpicLootThrowable.NoThrowableRoll.Exclude(); } catch (Exception e) { Log.LogWarning($"Couldn't keep Throwable off the Kraken Axe: {e.Message}"); }
             gameObject.AddComponent<Recall>();
             if (!Creatures.StandAside) gameObject.AddComponent<Creatures.Ticker>();
-            if (Creatures.Diagnostics && !Creatures.StandAside) { foreach (var command in new Jotunn.Entities.ConsoleCommand[] { new CreatureOdds(), new CreatureProgress(), new ChampionCommand(), new ChampionRate(), new ChampionClear() }) Jotunn.Managers.CommandManager.Instance.AddConsoleCommand(command); }
+            if (Creatures.Diagnostics && !Creatures.StandAside) { foreach (var command in new Jotunn.Entities.ConsoleCommand[] { new CreatureOdds(), new CreatureProgress(), new ChampionCommand(), new ChampionRate(), new ChampionClear(), new ChampionBurst() }) Jotunn.Managers.CommandManager.Instance.AddConsoleCommand(command); }
             Assets.Dir = Path.Combine(Path.GetDirectoryName(Info.Location), "assets");
             KrakenAxe.Register();
         }

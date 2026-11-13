@@ -55,6 +55,7 @@ namespace PotatoFighter
             zdo.Set(ZDOVars.s_overrideHoverName, name);
             var p = c.transform.position;
             Plugin.Log.LogInfo($"[Champion] {Utils.GetPrefabName(c.gameObject)} became {name} ({ElementNames[(int)element]}, {stars} stars, {Creatures.Get(c)}) in {Heightmap.FindBiome(p)} at ({p.x:0}, {p.z:0})");
+            Attach(c, "made");   // its look goes on now, on its owner's game, before it is drawn as a plain creature
         }
 
         // ------------------------------------------------------------------ names
@@ -190,10 +191,15 @@ namespace PotatoFighter
         }
 
         // ------------------------------------------------------------------ look
-        // Added on every player's game to each loaded champion by the Ticker.
-        internal static void Attach(Character c)
+        // On every player's game, the moment a champion exists there: when it is made (Make, on its owner), when it is
+        // loaded already a champion (Creatures.Loaded, Character.Awake), and by the Ticker's sweep once a second for the
+        // rest (a champion whose element reached this game after the creature did). In test-c6 only the sweep did this,
+        // so a champion stood up to a second as a plain creature and then changed (the user, 2026-11-12: "the greydwarf
+        // spawns in, then converts to our champion").
+        internal static void Attach(Character c, string how = "sweep")
         {
-            if (Is(c) && !c.GetComponent<Look>()) c.gameObject.AddComponent<Look>();
+            if (!Creatures.On || !Is(c) || c.GetComponent<Look>()) return;
+            c.gameObject.AddComponent<Look>().Begin(how);
         }
 
         // The element's look is the game's own status effect look (StatusEffect.TriggerStartEffects: centred, sized to the
@@ -245,7 +251,9 @@ namespace PotatoFighter
             private MonsterAI ai;
             private float minInterval, growth = Growth;
 
-            private void Start()
+            // Called right after the component is added (not Unity's Start, which waits for the next frame): body, size
+            // and element look are all on before the creature is first drawn.
+            internal void Begin(string how)
             {
                 character = GetComponent<Character>();
                 Resist(character, Get(character));
@@ -254,12 +262,35 @@ namespace PotatoFighter
                 if (ai) minInterval = ai.m_minAttackInterval;
                 ChampionBody.Wear(character, Get(character));   // a new body, for creatures that have one (ChampionBody)
                 growth = ChampionBody.Has(character) ? ChampionBody.Growth : Growth;
+                // TEST ONLY: which path dressed it, and in which frame (pf_champion and "became" log theirs too).
+                if (Creatures.Diagnostics) Plugin.Log.LogInfo($"[Champion] {NameOf(character)} got its look ({how}) in frame {Time.frameCount}");
+                Grow();   // before the element look: its size comes from the creature's radius, which includes the size
+                Tick();
+                next = Time.time + 0.5f;
+            }
+
+            // 25% bigger (ChampionBody.Growth with a new body; also 25% now) (not in dungeons). Grows again only when
+            // something else has changed the size since. Checked every frame: one comparison.
+            private void Grow()
+            {
+                if (transform.position.y < DungeonHeight && transform.localScale != lastSet)
+                {
+                    transform.localScale *= growth;
+                    lastSet = transform.localScale;
+                }
             }
 
             private void Update()
             {
-                if (Time.time < next || !character) return;
+                if (!character) return;
+                Grow();
+                if (Time.time < next) return;
                 next = Time.time + 0.5f;
+                Tick();
+            }
+
+            private void Tick()
+            {
                 var element = Get(character);
                 if (element == Element.None || !Creatures.On) { Destroy(this); return; }
                 // Roar: it has just turned alert (the game's synced flag), you're near, and it isn't tame.
@@ -278,13 +309,6 @@ namespace PotatoFighter
                     enraged = enrage;
                     if (ai) ai.m_minAttackInterval = enrage ? minInterval * ChampionFx.EnrageInterval : minInterval;
                     if (Creatures.Diagnostics) Plugin.Log.LogInfo($"[Champion] {NameOf(character)} {(enrage ? "is enraged" : "calms down")} at {character.GetHealthPercentage():P0} health");
-                }
-                // 25% bigger (ChampionBody.Growth with a new body; also 25% now) (not in dungeons). The game sets its own size outright when a level is
-                // set, so this only grows again when something else has changed the size since.
-                if (transform.position.y < DungeonHeight && transform.localScale != lastSet)
-                {
-                    transform.localScale *= growth;
-                    lastSet = transform.localScale;
                 }
                 ChampionBody.Refresh();   // the body's glow follows the bloom setting
                 bool show = Plugin.ChampionEffects.Value && !character.IsDead() && !ChampionFx.Headless;   // a dedicated server draws nothing

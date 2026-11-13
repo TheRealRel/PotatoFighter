@@ -63,6 +63,7 @@ namespace PotatoFighter
         {
             if (loaded.TryGetValue(file, out var data)) return data;
             loaded[file] = null;
+            var watch = System.Diagnostics.Stopwatch.StartNew();   // TEST ONLY: what the first champion of a session costs
             string path = Path.Combine(Assets.Dir, file + ".body");
             if (!File.Exists(path)) { Plugin.Log.LogWarning("[Champion] missing " + path + "; those champions keep their own body."); return null; }
             try
@@ -114,7 +115,7 @@ namespace PotatoFighter
             for (int i = 0; i < glowPixels.Length; i++) { byte v = data.mask[i]; glowPixels[i] = new Color32(v, v, v, 255); }
             data.glowMap = Texture(file + "_glow", data.size, glowPixels);
             loaded[file] = data;
-            if (Creatures.Diagnostics) Plugin.Log.LogInfo($"[Champion] body {file}: {data.mesh.vertexCount} vertices, {data.mesh.GetTriangles(0).Length / 3} triangles, eyes {data.mesh.GetTriangles(1).Length / 3} triangles, {data.bones.Length} bones, corpse {data.corpseBones.Length} bones, texture {data.size} px with a normal map");
+            if (Creatures.Diagnostics) Plugin.Log.LogInfo($"[Champion] body {file}: {data.mesh.vertexCount} vertices, {data.mesh.GetTriangles(0).Length / 3} triangles, eyes {data.mesh.GetTriangles(1).Length / 3} triangles, {data.bones.Length} bones, corpse {data.corpseBones.Length} bones, texture {data.size} px with a normal map; read and built in {watch.Elapsed.TotalMilliseconds:0.0} ms");
             return data;
         }
 

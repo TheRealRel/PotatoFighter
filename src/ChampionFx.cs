@@ -208,8 +208,97 @@ namespace PotatoFighter
         // shock, poison or spirit effect); smoke has no damage type, so its burst gives the game's own "Smoked" status
         // instead. The owner sends one message to everybody; each player's game shows it and hurts only its own player,
         // so the damage is always applied where that player is simulated. Tamed champions don't burst.
+        //
+        // Its look (test-c7). Until test-c6 the burst was the element's status effect look blown up to 4.5 x the
+        // creature's size. The recording of 2026-11-11 showed a white ball while it gathered and then a pale veil over
+        // most of the screen for 3 s, cut off at once. Read from the game's files: vfx_Burning (and its blue and green
+        // copies) carry a `flare`, one glow sprite 4 m wide that never dies and has no screen-size limit; scaled with the
+        // look it was 7-10 m wide while gathering and 15.6 m after the burst, and stopping the emitters doesn't remove a
+        // particle that never dies. Now: the element's look gathers small on the corpse (from the size of the flame in
+        // the champion's hand to twice that), and the burst itself is one of the game's own one-shot bursts for that
+        // element, sized so it covers the burst's reach, over in a second or two.
         internal const float BurstDelay = 1.5f;
+        private const float GatherFrom = 0.22f, GatherTo = 0.44f;   // of the whole-body look (ChampionBody.PalmShare = 0.22)
         private const string BurstRpc = "PotatoFighter_ChampionBurst";
+
+        // One of the game's bursts per element. lead: how long after it is made its own particles fire (it is made that
+        // long before the burst, so its own build-up, a light fading in, plays while the element gathers). reach: the
+        // radius the game uses it for (it is scaled to the burst's radius from that). lift: how far above the ground the
+        // game puts it. off: parts left out. sound: the sound the game plays with it, when the effect carries none.
+        //   fire      fx_fireskeleton_nova: the fire skeleton's nova (skeleton_firenova_aoe, 3 m), particles after 1.5 s
+        //   frost     fx_fenring_icenova: the Cultist's ice nova (FenringIceNova_aoe, 5 m), after 1.2 s; three pulses in
+        //             the game, one here
+        //   lightning fx_himminafl_aoe: Himminafl's spin (reach 3 m), bolts after 0.5 s; carries its own sound
+        //   smoke     vfx_wraith_death: the Wraith's black smoke
+        //   spirit    vfx_ghost_death without its black smoke (so it doesn't look like smoke's): pale puff, teal sparks
+        //   poison    vfx_blob_attack: the Blob's poison cloud (its attack reaches 4 m)
+        private sealed class BurstLook
+        {
+            internal string prefab, sound;
+            internal float lead, reach, lift;
+            internal string[] off = new string[0];
+            internal bool once;
+        }
+
+        private static readonly BurstLook[] BurstLooks =
+        {
+            null,
+            new BurstLook { prefab = "fx_fireskeleton_nova", sound = "sfx_imp_fireball_explode", lead = 1.5f, reach = 3f, lift = 0.33f },
+            new BurstLook { prefab = "fx_fenring_icenova", lead = 1.2f, reach = 5f, lift = 0.4f, off = new[] { "sfx_2", "sfx_3" }, once = true },
+            new BurstLook { prefab = "fx_himminafl_aoe", lead = 0.5f, reach = 3f },
+            new BurstLook { prefab = "vfx_wraith_death", sound = "sfx_wraith_death", reach = 3f },
+            new BurstLook { prefab = "vfx_ghost_death", sound = "sfx_ghost_death", reach = 3f, off = new[] { "smoke_expl" } },
+            new BurstLook { prefab = "vfx_blob_attack", sound = "sfx_blob_attack", reach = 4f },
+        };
+
+        private static readonly Dictionary<string, GameObject> burstTemplates = new Dictionary<string, GameObject>();
+        private static GameObject burstHolder;
+
+        // A local copy of one of the game's effects without its network parts (so it is never sent to anyone and removes
+        // itself: TimedDestruction destroys a plain object when there is no ZNetView) and without its camera shake (the
+        // burst shakes once itself).
+        private static GameObject BurstTemplate(string name, BurstLook look)
+        {
+            if (string.IsNullOrEmpty(name)) return null;
+            if (burstTemplates.TryGetValue(name, out var made)) return made;
+            burstTemplates[name] = null;
+            var prefab = ZNetScene.instance ? ZNetScene.instance.GetPrefab(name) : null;
+            if (!prefab)
+            {
+                Plugin.Log.LogWarning($"[Champion] the game's {name} wasn't found; that burst goes without it.");
+                return null;
+            }
+            if (!burstHolder)
+            {
+                burstHolder = new GameObject("PotatoFighter_ChampionBursts");
+                burstHolder.SetActive(false);
+                Object.DontDestroyOnLoad(burstHolder);
+            }
+            var copy = Object.Instantiate(prefab, burstHolder.transform);   // inactive: no Awake runs
+            copy.name = "PotatoFighter_" + name;
+            foreach (var sync in copy.GetComponentsInChildren<ZSyncTransform>(true)) Object.DestroyImmediate(sync);
+            foreach (var view in copy.GetComponentsInChildren<ZNetView>(true)) Object.DestroyImmediate(view);
+            foreach (var shake in copy.GetComponentsInChildren<CamShaker>(true)) Object.DestroyImmediate(shake);
+            int left = 0, pulses = 0;
+            if (look != null)
+            {
+                foreach (var t in copy.GetComponentsInChildren<Transform>(true))
+                    if (t && t != copy.transform && System.Array.IndexOf(look.off, t.name) >= 0) { Object.DestroyImmediate(t.gameObject); left++; }
+                if (look.once)
+                    foreach (var ps in copy.GetComponentsInChildren<ParticleSystem>(true))
+                    {
+                        var emission = ps.emission;
+                        var bursts = new ParticleSystem.Burst[emission.burstCount];
+                        emission.GetBursts(bursts);
+                        for (int i = 0; i < bursts.Length; i++)
+                            if (bursts[i].cycleCount != 1) { bursts[i].cycleCount = 1; pulses++; }
+                        emission.SetBursts(bursts);
+                    }
+            }
+            burstTemplates[name] = copy;
+            if (Creatures.Diagnostics) Plugin.Log.LogInfo($"[Champion] burst part from the game's {name}: {copy.GetComponentsInChildren<ParticleSystem>(true).Length} particle systems, {copy.GetComponentsInChildren<Light>(true).Length} lights, {copy.GetComponentsInChildren<ZSFX>(true).Length} sounds, {left} parts left out, {pulses} repeats set to one");
+            return copy;
+        }
 
         [HarmonyPatch(typeof(Game), "Start")]
         internal static class BurstRegister
@@ -241,6 +330,7 @@ namespace PotatoFighter
             pkg.Write((int)element);
             pkg.Write(c.GetRadius());
             pkg.Write(damage);
+            pkg.Write(c.transform.position);   // its feet: the game's bursts are made for the ground
             ZRoutedRpc.instance.InvokeRoutedRPC(ZRoutedRpc.Everybody, BurstRpc, pkg);
             if (Creatures.Diagnostics) Plugin.Log.LogInfo($"[Champion] {Champions.NameOf(c)} bursts: {Champions.ElementNames[(int)element]} {damage:0.#} (a hit of {hit:0.#} x{level:0.##} x{Champions.ElementShare}) within {3f + 2f * c.GetRadius():0.#} m in {BurstDelay} s");
         }
@@ -254,27 +344,77 @@ namespace PotatoFighter
             burst.element = (Champions.Element)pkg.ReadInt();
             burst.size = pkg.ReadSingle();
             burst.damage = pkg.ReadSingle();
+            burst.ground = pkg.ReadVector3();
+        }
+
+        // TEST ONLY (pf_burst): a burst 8 m in front of you, the size of the Greydwarf champion's, that hurts nobody.
+        internal static string TestBurst(Champions.Element element)
+        {
+            var player = Player.m_localPlayer;
+            if (!player) return "no player";
+            var forward = player.transform.forward; forward.y = 0f;
+            var feet = player.transform.position + forward.normalized * 8f;
+            if (ZoneSystem.instance && ZoneSystem.instance.GetSolidHeight(feet, out float height)) feet.y = height;
+            var go = new GameObject("PotatoFighter_ChampionBurst");
+            go.transform.position = feet + Vector3.up * 1.1f;
+            var burst = go.AddComponent<Burst>();
+            burst.element = element;
+            burst.size = 0.866f;
+            burst.damage = 0f;
+            burst.ground = feet;
+            return $"{Champions.ElementNames[(int)element]} burst 8 m in front of you, reach {3f + 2f * burst.size:0.#} m, in {BurstDelay} s (hurts nobody)";
         }
 
         internal class Burst : MonoBehaviour
         {
             internal Champions.Element element;
             internal float size, damage;
+            internal Vector3 ground;
             private float time;
-            private bool blown;
-            private GameObject effect;
+            private bool blown, novaMade;
+            private GameObject gather;
+            private BurstLook look;
+
+            private float Radius => 3f + 2f * size;
 
             private void Start()
             {
+                look = BurstLooks[(int)element];
                 var template = Champions.Template(element);
-                if (!template) return;
-                effect = Instantiate(template, transform.position, Quaternion.identity, transform);
-                SetScale(size * 2f);
+                if (template)
+                {
+                    gather = Instantiate(template, transform.position, Quaternion.identity, transform);
+                    SetGather(0f);
+                }
+                if (look != null && look.lead >= BurstDelay) Nova();
             }
 
-            private void SetScale(float s)
+            private void SetGather(float t)
             {
-                if (effect) effect.transform.localScale = new Vector3(s, s, s);
+                if (!gather) return;
+                float s = size * 2f * Mathf.Lerp(GatherFrom, GatherTo, t);
+                gather.transform.localScale = new Vector3(s, s, s);
+            }
+
+            // The game's burst for this element, on the ground, scaled from the reach the game uses it for to this
+            // burst's. Its particle systems scale by their own transform (scaling mode Local or Shape in the game's
+            // files), so each of those is scaled, and each light's range.
+            private void Nova()
+            {
+                novaMade = true;
+                var template = look != null ? BurstTemplate(look.prefab, look) : null;
+                if (!template) return;
+                float k = Radius / look.reach;
+                var nova = Instantiate(template, ground + Vector3.up * look.lift * k, Quaternion.identity, transform);
+                int scaled = 0;
+                foreach (var ps in nova.GetComponentsInChildren<ParticleSystem>(true))
+                {
+                    if (ps.main.scalingMode == ParticleSystemScalingMode.Hierarchy) continue;
+                    ps.transform.localScale *= k;
+                    scaled++;
+                }
+                foreach (var light in nova.GetComponentsInChildren<Light>(true)) light.range *= k;
+                if (Creatures.Diagnostics) Plugin.Log.LogInfo($"[Champion] burst ({Champions.ElementNames[(int)element]}): {look.prefab} made {BurstDelay - time:0.00} s before the burst, x{k:0.00} (reach {Radius:0.0} m against the game's {look.reach:0.#} m), {scaled} particle systems scaled");
             }
 
             private void Update()
@@ -282,21 +422,38 @@ namespace PotatoFighter
                 time += Time.deltaTime;
                 if (!blown)
                 {
-                    // The element gathers: grows from the champion's size to half again over the delay.
-                    SetScale(size * 2f * (1f + 0.5f * Mathf.Clamp01(time / BurstDelay)));
+                    SetGather(Mathf.Clamp01(time / BurstDelay));
+                    if (!novaMade && look != null && time >= BurstDelay - look.lead) Nova();
                     if (time >= BurstDelay) Blow();
                 }
-                else if (time > BurstDelay + 3f) Destroy(gameObject);
+                else if (time > BurstDelay + 12f) Destroy(gameObject);
             }
 
             private void Blow()
             {
                 blown = true;
-                SetScale(size * 4.5f);
-                if (effect)
-                    foreach (var ps in effect.GetComponentsInChildren<ParticleSystem>()) ps.Stop(true, ParticleSystemStopBehavior.StopEmitting);
-                float radius = 3f + 2f * size;
+                if (!novaMade) Nova();
+                // What gathered goes out: its flames live out their half second or so; the glow that never dies by
+                // itself (vfx_Burning's flare) is removed, and its light.
+                if (gather)
+                {
+                    foreach (var ps in gather.GetComponentsInChildren<ParticleSystem>())
+                    {
+                        float life = ps.main.startLifetime.constantMax;
+                        ps.Stop(false, float.IsInfinity(life) || life > 30f ? ParticleSystemStopBehavior.StopEmittingAndClear : ParticleSystemStopBehavior.StopEmitting);
+                    }
+                    foreach (var light in gather.GetComponentsInChildren<Light>()) light.enabled = false;
+                    Destroy(gather, 6f);
+                }
+                var sound = look != null ? BurstTemplate(look.sound, null) : null;
+                if (sound) Instantiate(sound, transform.position, Quaternion.identity, transform);
+                float radius = Radius;
                 GameCamera.instance?.AddShake(transform.position, radius * 3f, 1.5f, false);
+                if (damage <= 0f)
+                {
+                    if (Creatures.Diagnostics) Plugin.Log.LogInfo($"[Champion] burst ({Champions.ElementNames[(int)element]}) at {radius:0.#} m: a test burst, nobody hurt");
+                    return;
+                }
                 var player = Player.m_localPlayer;
                 if (!player || player.IsDead() || Vector3.Distance(player.GetCenterPoint(), transform.position) > radius)
                 {

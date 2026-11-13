@@ -59,8 +59,9 @@ namespace PotatoFighter
         {
             private static void Postfix(Character __instance)
             {
-                if (!__instance.IsPlayer() && __instance.GetComponent<BaseAI>())
-                    waiting.Add(new KeyValuePair<Character, float>(__instance, Time.time + OwnerWait));
+                if (__instance.IsPlayer() || !__instance.GetComponent<BaseAI>()) return;
+                waiting.Add(new KeyValuePair<Character, float>(__instance, Time.time + OwnerWait));
+                Champions.Attach(__instance, "loaded");   // already a champion (back in range, or another player's): its look goes on now
             }
         }
 
