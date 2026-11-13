@@ -366,7 +366,10 @@ namespace PotatoFighter
                         {
                             Color32 colour = buffer[i].GetCurrentColor(ps);
                             if (colour.a < 51) continue;
-                            var at = local ? ps.transform.TransformPoint(buffer[i].position) : buffer[i].position;
+                            // a system that scales by its own transform only is drawn that way: not through its parents' scale
+                            var at = !local ? buffer[i].position : main.scalingMode == ParticleSystemScalingMode.Local
+                                ? ps.transform.position + ps.transform.rotation * Vector3.Scale(ps.transform.localScale, buffer[i].position)
+                                : ps.transform.TransformPoint(buffer[i].position);
                             float size = buffer[i].GetCurrentSize(ps) * scale;
                             float reach = new Vector2(at.x - centre.x, at.z - centre.z).magnitude + size * 0.5f;
                             float weight = size * size * (colour.a / 255f);

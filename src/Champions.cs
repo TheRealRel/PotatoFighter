@@ -336,6 +336,7 @@ namespace PotatoFighter
             private float next;
             private int made;
             private bool alerted, enraged;
+            private int unnoticed;   // TEST ONLY: half seconds near you without turning alert
             private MonsterAI ai;
             private float minInterval, growth = Growth;
 
@@ -388,6 +389,25 @@ namespace PotatoFighter
                     Vector3.Distance(Player.m_localPlayer.transform.position, transform.position) < ChampionFx.NoticeRange)
                     ChampionFx.Notice(character, element);
                 alerted = alertNow;
+                // TEST ONLY: a champion within 20 m that hasn't turned alert after 3 s says what the game's own senses
+                // report (the user, 2026-11-13, test-c10: "they didn't announce themselves or attack me"; that log has
+                // no "noticed you" line for any of three, and nothing about senses changed since test-c9, where both did).
+                if (Creatures.Diagnostics && unnoticed >= 0)
+                {
+                    var you = Player.m_localPlayer;
+                    var senses = GetComponent<BaseAI>();
+                    if (alertNow || !you || !senses || character.IsTamed() || character.IsDead()) unnoticed = alertNow ? -1 : 0;
+                    else if (Vector3.Distance(you.transform.position, transform.position) < 20f && ++unnoticed == 6)
+                    {
+                        unnoticed = -1;
+                        var net = Creatures.View(character);
+                        Plugin.Log.LogInfo($"[Champion] {NameOf(character)} hasn't noticed you after 3 s at {Vector3.Distance(you.transform.position, transform.position):0.0} m: " +
+                            $"ghost mode {you.InGhostMode()}, fly mode {you.InDebugFlyMode()}, god mode {you.InGodMode()}, " +
+                            $"passive-enemies world setting {(ZoneSystem.instance && ZoneSystem.instance.GetGlobalKey(GlobalKeys.PassiveMobs))}, " +
+                            $"it can see you {senses.CanSeeTarget(you)}, hear you {senses.CanHearTarget(you)}, alerted {senses.IsAlerted()}, " +
+                            $"view range {senses.m_viewRange:0.#} m, view angle {senses.m_viewAngle:0.#}, hear range {senses.m_hearRange:0.#} m, simulated here {(net && net.IsOwner())}");
+                    }
+                }
                 // Enrage, on the owner (where its AI runs): below 30% health the AI's gap between attacks is cut (each
                 // weapon's wait is cut in ChampionFx.EnragedAttack).
                 var view = Creatures.View(character);
