@@ -204,8 +204,13 @@ namespace PotatoFighter
 
         // ------------------------------------------------------------------ death: the burst
         // The burst: when a champion dies its element gathers for 1.5 s where it fell, then bursts. Any player within
-        // 3 m + twice its size takes 30% of one of its hits as that element (the game then adds its own burning, frost,
-        // shock, poison or spirit effect); smoke has no damage type, so its burst gives the game's own "Smoked" status
+        // its reach takes 30% of one of its hits as that element (the game then adds its own burning, frost, shock,
+        // poison or spirit effect); smoke has no damage type, so its burst gives the game's own "Smoked" status
+        // instead. The reach is 3 m, the radius of the game's own fire nova (skeleton_firenova_aoe), the same for every
+        // element; a creature bigger than a Greydwarf gets more (1.3 m + twice its size), so the burst still clears
+        // its body. (3 m + twice its size until test-c8: 4.7 m for the Greydwarf champion. The user, 2026-11-12, on
+        // changing it to the game's 3 m: "Yea, make the change- I want it to be the same across the board, but not
+        // so large".)
         // instead. The owner sends one message to everybody; each player's game shows it and hurts only its own player,
         // so the damage is always applied where that player is simulated. Tamed champions don't burst.
         //
@@ -231,11 +236,12 @@ namespace PotatoFighter
         //   fire      fx_fireskeleton_nova: the fire skeleton's nova; its shockwave is 9 m wide; particles after 1.5 s
         //   frost     fx_fenring_icenova: the Cultist's ice nova; shockwave 15 m wide; after 1.2 s; three pulses in the
         //             game, one here
-        //   lightning fx_himminafl_aoe: Himminafl's spin, bolts after 0.5 s; carries its own sound. No ring of its own:
-        //             at the game's size for the Greydwarf champion's burst (4.7 m), bigger with bigger creatures
-        //   smoke     vfx_wraith_death: the Wraith's black smoke (no ring: as lightning)
+        //   lightning fx_himminafl_aoe: Himminafl's spin, bolts after 0.5 s; carries its own sound. No ring of its own;
+        //             the game uses it for an attack that reaches 3 m (its bolts land within 2.6 m): its own size at 3 m
+        //   smoke     vfx_wraith_death: the Wraith's black smoke. A death puff: no ring and no reach in the game's files,
+        //             so it is shown at the game's own size at 3 m, and Measure (TEST ONLY) logs how far it spreads
         //   spirit    vfx_ghost_death without its black smoke (so it doesn't look like smoke's): pale puff, sparks and
-        //             light turned from the Ghost's teal to spirit's violet (no ring: as lightning)
+        //             light turned from the Ghost's teal to spirit's violet (a death puff: as smoke)
         //   poison    vfx_blob_attack: the Blob's poison cloud, 4 m in radius
         private sealed class BurstLook
         {
@@ -250,9 +256,9 @@ namespace PotatoFighter
             null,
             new BurstLook { prefab = "fx_fireskeleton_nova", sound = "sfx_imp_fireball_explode", lead = 1.5f, reach = 4.5f, lift = 0.33f },
             new BurstLook { prefab = "fx_fenring_icenova", lead = 1.2f, reach = 7.5f, lift = 0.4f, off = new[] { "sfx_2", "sfx_3" }, once = true },
-            new BurstLook { prefab = "fx_himminafl_aoe", lead = 0.5f, reach = 4.7f },
-            new BurstLook { prefab = "vfx_wraith_death", sound = "sfx_wraith_death", reach = 4.7f },
-            new BurstLook { prefab = "vfx_ghost_death", sound = "sfx_ghost_death", reach = 4.7f, off = new[] { "smoke_expl" }, rehue = true },
+            new BurstLook { prefab = "fx_himminafl_aoe", lead = 0.5f, reach = 3f },
+            new BurstLook { prefab = "vfx_wraith_death", sound = "sfx_wraith_death", reach = 3f },
+            new BurstLook { prefab = "vfx_ghost_death", sound = "sfx_ghost_death", reach = 3f, off = new[] { "smoke_expl" }, rehue = true },
             new BurstLook { prefab = "vfx_blob_attack", sound = "sfx_blob_attack", reach = 4f },
         };
 
@@ -302,8 +308,78 @@ namespace PotatoFighter
             }
             string recoloured = look != null && look.rehue ? ", " + Champions.Rehue(copy, ChampionBody.HueOf(Champions.Element.Spirit)) : "";
             burstTemplates[name] = copy;
+            if (Creatures.Diagnostics && look != null) Plugin.Log.LogInfo($"[Champion] burst {name} measured: {Measure(copy)}");
             if (Creatures.Diagnostics) Plugin.Log.LogInfo($"[Champion] burst part from the game's {name}: {copy.GetComponentsInChildren<ParticleSystem>(true).Length} particle systems, {copy.GetComponentsInChildren<Light>(true).Length} lights, {copy.GetComponentsInChildren<ZSFX>(true).Length} sounds, {left} parts left out, {pulses} repeats set to one{recoloured}");
             return copy;
+        }
+
+        internal static float BurstReach(float size) => Mathf.Max(3f, 1.3f + 2f * size);
+
+        // TEST ONLY: how far one of the game's bursts really spreads, so all six can be set to the same size from
+        // numbers instead of by eye. A hidden copy (nothing drawn, no light, no sound) is run through 6 s in steps of
+        // 0.1 s; every particle still visible (alpha 0.2 or more) counts at its distance from the centre along the
+        // ground plus half its size, weighted by its area. Logged: the distance that holds half, 80% and 95% of what
+        // is drawn over the whole run, the farthest, and the busiest moment.
+        private static string Measure(GameObject template)
+        {
+            GameObject probe = null;
+            try
+            {
+                probe = Object.Instantiate(template, burstHolder.transform);
+                foreach (var c in probe.GetComponentsInChildren<ZSFX>(true)) Object.DestroyImmediate(c);
+                foreach (var c in probe.GetComponentsInChildren<AudioSource>(true)) Object.DestroyImmediate(c);
+                foreach (var c in probe.GetComponentsInChildren<TimedDestruction>(true)) Object.DestroyImmediate(c);
+                foreach (var c in probe.GetComponentsInChildren<LightFlicker>(true)) Object.DestroyImmediate(c);
+                foreach (var c in probe.GetComponentsInChildren<LightLod>(true)) Object.DestroyImmediate(c);
+                foreach (var c in probe.GetComponentsInChildren<Light>(true)) Object.DestroyImmediate(c);
+                foreach (var r in probe.GetComponentsInChildren<ParticleSystemRenderer>(true)) r.enabled = false;
+                probe.transform.SetParent(null, false);
+                var centre = new Vector3(0f, -2000f, 0f);
+                probe.transform.position = centre;
+                var systems = probe.GetComponentsInChildren<ParticleSystem>(false);
+                var samples = new List<KeyValuePair<float, float>>();
+                var buffer = new ParticleSystem.Particle[2048];
+                float total = 0f, farthest = 0f, busiest = 0f, busiestAt = 0f;
+                for (int step = 0; step < 60; step++)
+                {
+                    float weightNow = 0f;
+                    foreach (var ps in systems)
+                    {
+                        ps.Simulate(0.1f, false, step == 0, true);
+                        int n = ps.GetParticles(buffer);
+                        var main = ps.main;
+                        bool local = main.simulationSpace == ParticleSystemSimulationSpace.Local;
+                        float scale = main.scalingMode == ParticleSystemScalingMode.Shape ? 1f : main.scalingMode == ParticleSystemScalingMode.Local ? ps.transform.localScale.x : ps.transform.lossyScale.x;
+                        for (int i = 0; i < n; i++)
+                        {
+                            Color32 colour = buffer[i].GetCurrentColor(ps);
+                            if (colour.a < 51) continue;
+                            var at = local ? ps.transform.TransformPoint(buffer[i].position) : buffer[i].position;
+                            float size = buffer[i].GetCurrentSize(ps) * scale;
+                            float reach = new Vector2(at.x - centre.x, at.z - centre.z).magnitude + size * 0.5f;
+                            float weight = size * size * (colour.a / 255f);
+                            samples.Add(new KeyValuePair<float, float>(reach, weight));
+                            total += weight;
+                            weightNow += weight;
+                            if (reach > farthest) farthest = reach;
+                        }
+                    }
+                    if (weightNow > busiest) { busiest = weightNow; busiestAt = (step + 1) * 0.1f; }
+                }
+                if (samples.Count == 0 || total <= 0f) return $"nothing to measure ({systems.Length} particle systems)";
+                samples.Sort((x, y) => x.Key.CompareTo(y.Key));
+                float half = 0f, most = 0f, nearlyAll = 0f, run = 0f;
+                foreach (var sample in samples)
+                {
+                    run += sample.Value;
+                    if (half == 0f && run >= total * 0.5f) half = sample.Key;
+                    if (most == 0f && run >= total * 0.8f) most = sample.Key;
+                    if (nearlyAll == 0f && run >= total * 0.95f) { nearlyAll = sample.Key; break; }
+                }
+                return $"half of it within {half:0.0} m, 80% within {most:0.0} m, 95% within {nearlyAll:0.0} m, farthest {farthest:0.0} m, busiest at {busiestAt:0.0} s ({systems.Length} particle systems, {samples.Count} samples)";
+            }
+            catch (System.Exception e) { return "failed: " + e.Message; }
+            finally { if (probe) Object.Destroy(probe); }
         }
 
         [HarmonyPatch(typeof(Game), "Start")]
@@ -338,7 +414,7 @@ namespace PotatoFighter
             pkg.Write(damage);
             pkg.Write(c.transform.position);   // its feet: the game's bursts are made for the ground
             ZRoutedRpc.instance.InvokeRoutedRPC(ZRoutedRpc.Everybody, BurstRpc, pkg);
-            if (Creatures.Diagnostics) Plugin.Log.LogInfo($"[Champion] {Champions.NameOf(c)} bursts: {Champions.ElementNames[(int)element]} {damage:0.#} (a hit of {hit:0.#} x{level:0.##} x{Champions.ElementShare}) within {3f + 2f * c.GetRadius():0.#} m in {BurstDelay} s");
+            if (Creatures.Diagnostics) Plugin.Log.LogInfo($"[Champion] {Champions.NameOf(c)} bursts: {Champions.ElementNames[(int)element]} {damage:0.#} (a hit of {hit:0.#} x{level:0.##} x{Champions.ElementShare}) within {BurstReach(c.GetRadius()):0.#} m in {BurstDelay} s");
         }
 
         private static void OnBurst(long sender, ZPackage pkg)
@@ -368,7 +444,7 @@ namespace PotatoFighter
             burst.size = 0.866f;
             burst.damage = 0f;
             burst.ground = feet;
-            return $"{Champions.ElementNames[(int)element]} burst 8 m in front of you, reach {3f + 2f * burst.size:0.#} m, in {BurstDelay} s (hurts nobody)";
+            return $"{Champions.ElementNames[(int)element]} burst 8 m in front of you, reach {BurstReach(burst.size):0.#} m, in {BurstDelay} s (hurts nobody)";
         }
 
         internal class Burst : MonoBehaviour
@@ -381,7 +457,7 @@ namespace PotatoFighter
             private GameObject gather;
             private BurstLook look;
 
-            private float Radius => 3f + 2f * size;
+            private float Radius => BurstReach(size);
 
             private void Start()
             {
