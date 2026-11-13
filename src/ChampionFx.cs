@@ -223,31 +223,36 @@ namespace PotatoFighter
 
         // One of the game's bursts per element. lead: how long after it is made its own particles fire (it is made that
         // long before the burst, so its own build-up, a light fading in, plays while the element gathers). reach: the
-        // radius the game uses it for (it is scaled to the burst's radius from that). lift: how far above the ground the
-        // game puts it. off: parts left out. sound: the sound the game plays with it, when the effect carries none.
-        //   fire      fx_fireskeleton_nova: the fire skeleton's nova (skeleton_firenova_aoe, 3 m), particles after 1.5 s
-        //   frost     fx_fenring_icenova: the Cultist's ice nova (FenringIceNova_aoe, 5 m), after 1.2 s; three pulses in
-        //             the game, one here
-        //   lightning fx_himminafl_aoe: Himminafl's spin (reach 3 m), bolts after 0.5 s; carries its own sound
-        //   smoke     vfx_wraith_death: the Wraith's black smoke
-        //   spirit    vfx_ghost_death without its black smoke (so it doesn't look like smoke's): pale puff, teal sparks
-        //   poison    vfx_blob_attack: the Blob's poison cloud (its attack reaches 4 m)
+        // radius its own picture covers (it is scaled so that covers the burst's radius: the ring's edge is where the
+        // burst hurts). The user, 2026-11-12: "The explosion shouldn't be the entire screen": test-c7 scaled from the
+        // radius the game hurts with instead (its ring is 1.5 x that), which made fire, lightning, smoke and spirit
+        // 1.57 x the game's size; never run. lift: how far above the ground the game puts it. off: parts left out.
+        // sound: the sound the game plays with it, when the effect carries none. rehue: recoloured to the element's hue.
+        //   fire      fx_fireskeleton_nova: the fire skeleton's nova; its shockwave is 9 m wide; particles after 1.5 s
+        //   frost     fx_fenring_icenova: the Cultist's ice nova; shockwave 15 m wide; after 1.2 s; three pulses in the
+        //             game, one here
+        //   lightning fx_himminafl_aoe: Himminafl's spin, bolts after 0.5 s; carries its own sound. No ring of its own:
+        //             at the game's size for the Greydwarf champion's burst (4.7 m), bigger with bigger creatures
+        //   smoke     vfx_wraith_death: the Wraith's black smoke (no ring: as lightning)
+        //   spirit    vfx_ghost_death without its black smoke (so it doesn't look like smoke's): pale puff, sparks and
+        //             light turned from the Ghost's teal to spirit's violet (no ring: as lightning)
+        //   poison    vfx_blob_attack: the Blob's poison cloud, 4 m in radius
         private sealed class BurstLook
         {
             internal string prefab, sound;
             internal float lead, reach, lift;
             internal string[] off = new string[0];
-            internal bool once;
+            internal bool once, rehue;
         }
 
         private static readonly BurstLook[] BurstLooks =
         {
             null,
-            new BurstLook { prefab = "fx_fireskeleton_nova", sound = "sfx_imp_fireball_explode", lead = 1.5f, reach = 3f, lift = 0.33f },
-            new BurstLook { prefab = "fx_fenring_icenova", lead = 1.2f, reach = 5f, lift = 0.4f, off = new[] { "sfx_2", "sfx_3" }, once = true },
-            new BurstLook { prefab = "fx_himminafl_aoe", lead = 0.5f, reach = 3f },
-            new BurstLook { prefab = "vfx_wraith_death", sound = "sfx_wraith_death", reach = 3f },
-            new BurstLook { prefab = "vfx_ghost_death", sound = "sfx_ghost_death", reach = 3f, off = new[] { "smoke_expl" } },
+            new BurstLook { prefab = "fx_fireskeleton_nova", sound = "sfx_imp_fireball_explode", lead = 1.5f, reach = 4.5f, lift = 0.33f },
+            new BurstLook { prefab = "fx_fenring_icenova", lead = 1.2f, reach = 7.5f, lift = 0.4f, off = new[] { "sfx_2", "sfx_3" }, once = true },
+            new BurstLook { prefab = "fx_himminafl_aoe", lead = 0.5f, reach = 4.7f },
+            new BurstLook { prefab = "vfx_wraith_death", sound = "sfx_wraith_death", reach = 4.7f },
+            new BurstLook { prefab = "vfx_ghost_death", sound = "sfx_ghost_death", reach = 4.7f, off = new[] { "smoke_expl" }, rehue = true },
             new BurstLook { prefab = "vfx_blob_attack", sound = "sfx_blob_attack", reach = 4f },
         };
 
@@ -295,8 +300,9 @@ namespace PotatoFighter
                         emission.SetBursts(bursts);
                     }
             }
+            string recoloured = look != null && look.rehue ? ", " + Champions.Rehue(copy, ChampionBody.HueOf(Champions.Element.Spirit)) : "";
             burstTemplates[name] = copy;
-            if (Creatures.Diagnostics) Plugin.Log.LogInfo($"[Champion] burst part from the game's {name}: {copy.GetComponentsInChildren<ParticleSystem>(true).Length} particle systems, {copy.GetComponentsInChildren<Light>(true).Length} lights, {copy.GetComponentsInChildren<ZSFX>(true).Length} sounds, {left} parts left out, {pulses} repeats set to one");
+            if (Creatures.Diagnostics) Plugin.Log.LogInfo($"[Champion] burst part from the game's {name}: {copy.GetComponentsInChildren<ParticleSystem>(true).Length} particle systems, {copy.GetComponentsInChildren<Light>(true).Length} lights, {copy.GetComponentsInChildren<ZSFX>(true).Length} sounds, {left} parts left out, {pulses} repeats set to one{recoloured}");
             return copy;
         }
 
@@ -396,9 +402,9 @@ namespace PotatoFighter
                 gather.transform.localScale = new Vector3(s, s, s);
             }
 
-            // The game's burst for this element, on the ground, scaled from the reach the game uses it for to this
-            // burst's. Its particle systems scale by their own transform (scaling mode Local or Shape in the game's
-            // files), so each of those is scaled, and each light's range.
+            // The game's burst for this element, on the ground, scaled so its own picture covers this burst's radius
+            // (BurstLook.reach). Its particle systems scale by their own transform (scaling mode Local or Shape in the
+            // game's files), so each of those is scaled, and each light's range.
             private void Nova()
             {
                 novaMade = true;
@@ -414,7 +420,7 @@ namespace PotatoFighter
                     scaled++;
                 }
                 foreach (var light in nova.GetComponentsInChildren<Light>(true)) light.range *= k;
-                if (Creatures.Diagnostics) Plugin.Log.LogInfo($"[Champion] burst ({Champions.ElementNames[(int)element]}): {look.prefab} made {BurstDelay - time:0.00} s before the burst, x{k:0.00} (reach {Radius:0.0} m against the game's {look.reach:0.#} m), {scaled} particle systems scaled");
+                if (Creatures.Diagnostics) Plugin.Log.LogInfo($"[Champion] burst ({Champions.ElementNames[(int)element]}): {look.prefab} made {BurstDelay - time:0.00} s before the burst, x{k:0.00} (reach {Radius:0.0} m against its own {look.reach:0.#} m), {scaled} particle systems scaled");
             }
 
             private void Update()

@@ -79,12 +79,12 @@ namespace PotatoFighter
         private static string MakeName(Element element) =>
             Given[Random.Range(0, Given.Length)] + " " + Titles[(int)element][Random.Range(0, Titles[(int)element].Length)];
 
-        // Name colours on the health bar: fire orange, frost ice blue, lightning pale yellow, smoke grey, spirit blue,
-        // poison green.
+        // Name colours on the health bar: fire orange, frost ice blue, lightning pale yellow, smoke grey, spirit violet
+        // (a light one, readable as text; blue until test-c7), poison green.
         internal static readonly Color[] Colors =
         {
             Color.white, new Color(1f, 0.55f, 0.15f), new Color(0.55f, 0.85f, 1f), new Color(1f, 0.95f, 0.55f),
-            new Color(0.7f, 0.7f, 0.7f), new Color(0.35f, 0.6f, 1f), new Color(0.45f, 0.95f, 0.3f),
+            new Color(0.7f, 0.7f, 0.7f), new Color(0.70f, 0.50f, 1f), new Color(0.45f, 0.95f, 0.3f),
         };
 
         // Tameable kinds (wolves, boars, lox...) show their name through Tameable, which skips the hover-name key. A tamed
@@ -213,7 +213,12 @@ namespace PotatoFighter
             if (templates.TryGetValue(element, out var made)) return made;
             templates[element] = null;
             string seName = element == Element.Frost ? "Frost" : element == Element.Lightning ? "Lightning" : element == Element.Smoke ? "Smoked" : "Burning";
-            int variant = element == Element.Spirit ? 1 : element == Element.Poison ? 2 : 0;   // Burning: orange, blue, green
+            // Burning: orange (0), blue (1), green (2). Spirit wore the blue one until test-c7: white flames in a cyan
+            // glow and light, beside violet cracks and eyes. The user, 2026-11-12: "Keeping it one color would be best".
+            // Violet is the one hue no other element uses, so spirit's flame becomes violet: the green copy (the only
+            // one whose flames carry a tint: the game made it by colouring the same parts) with every colour turned to
+            // the violet of its cracks.
+            int variant = element == Element.Poison || element == Element.Spirit ? 2 : 0;
             var se = ObjectDB.instance ? ObjectDB.instance.GetStatusEffect(seName.GetStableHashCode()) : null;
             var data = se?.m_startEffects?.m_effectPrefabs?.FirstOrDefault(d => d != null && d.m_enabled && d.m_prefab &&
                 (d.m_variant < 0 || d.m_variant == variant) && d.m_prefab.GetComponentInChildren<ParticleSystem>(true));
@@ -235,9 +240,92 @@ namespace PotatoFighter
             foreach (var timed in copy.GetComponentsInChildren<TimedDestruction>(true)) Object.DestroyImmediate(timed);
             foreach (var audio in copy.GetComponentsInChildren<AudioSource>(true))
                 if (audio && audio.gameObject != copy) Object.DestroyImmediate(audio.gameObject);
+            string recoloured = element == Element.Spirit ? ", " + Rehue(copy, ChampionBody.HueOf(element)) : "";
             templates[element] = copy;
-            if (Creatures.Diagnostics) Plugin.Log.LogInfo($"[Champion] {ElementNames[(int)element]} look from the game's {data.m_prefab.name} (variant {data.m_variant})");
+            if (Creatures.Diagnostics) Plugin.Log.LogInfo($"[Champion] {ElementNames[(int)element]} look from the game's {data.m_prefab.name} (variant {data.m_variant}){recoloured}");
             return copy;
+        }
+
+        // Turns every clearly coloured colour in a copied effect to one hue, the way the game made its green and blue
+        // burning looks from the orange one: particle start colours, colours over a particle's life, lights, and the
+        // particle materials' own colours (as copies; the game's materials aren't touched). Greys, whites and blacks
+        // stay. Saturation is held to 0.8 so a violet doesn't go too dark to see.
+        private const float RehueFrom = 0.25f, RehueSaturation = 0.8f;
+
+        internal static string Rehue(GameObject copy, float hue)
+        {
+            int colours = 0, lights = 0, materials = 0;
+            Color Turn(Color c)
+            {
+                Color.RGBToHSV(c, out _, out float sat, out float value);
+                if (sat < RehueFrom || value < 0.05f) return c;
+                var turned = Color.HSVToRGB(hue, Mathf.Min(sat, RehueSaturation), value, true);
+                turned.a = c.a;
+                colours++;
+                return turned;
+            }
+            Gradient TurnGradient(Gradient g)
+            {
+                if (g == null) return null;
+                var keys = g.colorKeys;
+                for (int i = 0; i < keys.Length; i++) keys[i].color = Turn(keys[i].color);
+                var turned = new Gradient { mode = g.mode };
+                turned.SetKeys(keys, g.alphaKeys);
+                return turned;
+            }
+            ParticleSystem.MinMaxGradient TurnAll(ParticleSystem.MinMaxGradient g)
+            {
+                switch (g.mode)
+                {
+                    case ParticleSystemGradientMode.Color: return new ParticleSystem.MinMaxGradient(Turn(g.color));
+                    case ParticleSystemGradientMode.TwoColors: return new ParticleSystem.MinMaxGradient(Turn(g.colorMin), Turn(g.colorMax));
+                    case ParticleSystemGradientMode.Gradient: return new ParticleSystem.MinMaxGradient(TurnGradient(g.gradient));
+                    case ParticleSystemGradientMode.TwoGradients: return new ParticleSystem.MinMaxGradient(TurnGradient(g.gradientMin), TurnGradient(g.gradientMax));
+                    default: return new ParticleSystem.MinMaxGradient(TurnGradient(g.gradient)) { mode = g.mode };
+                }
+            }
+            var remade = new Dictionary<Material, Material>();
+            foreach (var ps in copy.GetComponentsInChildren<ParticleSystem>(true))
+            {
+                var main = ps.main;
+                main.startColor = TurnAll(main.startColor);
+                var life = ps.colorOverLifetime;
+                if (life.enabled) life.color = TurnAll(life.color);
+            }
+            foreach (var renderer in copy.GetComponentsInChildren<ParticleSystemRenderer>(true))
+            {
+                var mats = renderer.sharedMaterials;
+                bool changed = false;
+                for (int i = 0; i < mats.Length; i++)
+                {
+                    var mat = mats[i];
+                    if (!mat) continue;
+                    if (!remade.TryGetValue(mat, out var turned))
+                    {
+                        turned = null;
+                        foreach (var name in new[] { "_Color", "_TintColor", "_EmissionColor" })
+                        {
+                            if (!mat.HasProperty(name)) continue;
+                            var before = mat.GetColor(name);
+                            int counted = colours;
+                            var after = Turn(before);
+                            if (colours == counted) continue;
+                            if (!turned) { turned = new Material(mat); materials++; }
+                            turned.SetColor(name, after);
+                        }
+                        remade[mat] = turned;
+                    }
+                    if (turned) { mats[i] = turned; changed = true; }
+                }
+                if (changed) renderer.sharedMaterials = mats;
+            }
+            foreach (var light in copy.GetComponentsInChildren<Light>(true))
+            {
+                int counted = colours;
+                light.color = Turn(light.color);
+                if (colours != counted) lights++;
+            }
+            return $"{colours} colours turned to hue {hue * 360f:0} ({lights} lights, {materials} materials copied)";
         }
 
         internal class Look : MonoBehaviour

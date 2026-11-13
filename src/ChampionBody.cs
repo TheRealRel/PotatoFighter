@@ -190,6 +190,13 @@ namespace PotatoFighter
         };
         private const float CrackPaint = 110f / 255f, SmokeCrack = 0.25f;
 
+        // The element's hue, 0 to 1 (for effects recoloured to match the cracks: Champions.Rehue).
+        internal static float HueOf(Champions.Element element)
+        {
+            Color.RGBToHSV(Hues[(int)element], out float hue, out _, out _);
+            return hue;
+        }
+
         private static readonly float[] CapHue = { 0f, 0.0445f, 0.0833f, 0.1667f, 0.3333f, 0.5f, 0.6667f, 0.75f, 0.8333f };
         private static readonly float[] WithBloom = { 0.76f, 0.74f, 0.77f, 0.80f, 0.88f, 0.83f, 0.77f, 0.77f, 0.71f };
         private static readonly float[] WithoutBloom = { 0.90f, 0.84f, 0.91f, 0.92f, 1.08f, 0.97f, 0.93f, 0.94f, 0.78f };
