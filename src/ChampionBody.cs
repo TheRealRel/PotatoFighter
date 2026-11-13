@@ -275,7 +275,10 @@ namespace PotatoFighter
 
         // The eyes: a copy of the game's own eye material (the Greydwarf's eye_blue: Standard with emission), coloured the
         // way the game colours its eyes: colour = hue x 0.875, glow = hue x 2.96 (eye_blue, eye_red, eye_yellow and
-        // eye_shaman are all built that way). Smoke: dim ash (no game eye of that kind; our choice).
+        // eye_shaman are all built that way). Smoke: dim ash (no game eye of that kind; our choice). Spirit: x 1.5 (the
+        // user, 2026-11-12: "The violet eyes may need some tightening"): violet x 2.96 is (1.18, 0.06, 2.96), red past
+        // full as well as blue, so on screen the eye went toward pink and its glow spread wider than the other hues';
+        // at 1.5 it is (0.60, 0.03, 1.5): only blue is past full, the eye stays violet and its glow sits closer.
         private static readonly Color SmokeEye = new Color(0.62f, 0.56f, 0.50f);
 
         private static Material EyeMaterialFor(Data data, Material source, Material body, Champions.Element element, string file)
@@ -283,7 +286,7 @@ namespace PotatoFighter
             if (data.eyes.TryGetValue(element, out var made) && made) return made;
             bool smoke = element == Champions.Element.Smoke;
             var hue = smoke ? SmokeEye : Hues[(int)element];
-            float strength = smoke ? 1.2f : 2.96f;
+            float strength = smoke ? 1.2f : element == Champions.Element.Spirit ? 1.5f : 2.96f;
             Material m;
             if (source && source.HasProperty("_EmissionColor"))
             {

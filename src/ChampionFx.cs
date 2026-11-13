@@ -206,9 +206,9 @@ namespace PotatoFighter
         // The burst: when a champion dies its element gathers for 1.5 s where it fell, then bursts. Any player within
         // its reach takes 30% of one of its hits as that element (the game then adds its own burning, frost, shock,
         // poison or spirit effect); smoke has no damage type, so its burst gives the game's own "Smoked" status
-        // instead. The reach is 3 m, the radius of the game's own fire nova (skeleton_firenova_aoe), the same for every
-        // element; a creature bigger than a Greydwarf gets more (1.3 m + twice its size), so the burst still clears
-        // its body. (3 m + twice its size until test-c8: 4.7 m for the Greydwarf champion. The user, 2026-11-12, on
+        // instead. The reach is 4 m, the same for every element (the user, 2026-11-12, after test-c9 at 3 m: "Let's make
+        // them a little bigger than 3m. 4m is good"); a creature bigger than a Greydwarf gets more (2.3 m + twice its
+        // size), so the burst still clears its body. (3 m + twice its size until test-c8: 4.7 m for the Greydwarf champion. The user, 2026-11-12, on
         // changing it to the game's 3 m: "Yea, make the change- I want it to be the same across the board, but not
         // so large".)
         // instead. The owner sends one message to everybody; each player's game shows it and hurts only its own player,
@@ -243,6 +243,10 @@ namespace PotatoFighter
         //   spirit    vfx_ghost_death without its black smoke (so it doesn't look like smoke's): pale puff, sparks and
         //             light turned from the Ghost's teal to spirit's violet (a death puff: as smoke)
         //   poison    vfx_blob_attack: the Blob's poison cloud, 4 m in radius
+        // reach, since test-c10: measured, one rule for all six. Measure (below) ran each of the game's bursts at its
+        // own size in test-c9 (2026-11-12 20:50) and logged the radius that holds 95% of what it draws: fire 4.2 m (its
+        // shockwave is 4.5), frost 7.0 (7.5), lightning 2.9, smoke 4.8, spirit 1.6, poison 5.1. Each is scaled so that
+        // radius is the burst's reach, which makes the six the same size.
         private sealed class BurstLook
         {
             internal string prefab, sound;
@@ -254,12 +258,12 @@ namespace PotatoFighter
         private static readonly BurstLook[] BurstLooks =
         {
             null,
-            new BurstLook { prefab = "fx_fireskeleton_nova", sound = "sfx_imp_fireball_explode", lead = 1.5f, reach = 4.5f, lift = 0.33f },
-            new BurstLook { prefab = "fx_fenring_icenova", lead = 1.2f, reach = 7.5f, lift = 0.4f, off = new[] { "sfx_2", "sfx_3" }, once = true },
-            new BurstLook { prefab = "fx_himminafl_aoe", lead = 0.5f, reach = 3f },
-            new BurstLook { prefab = "vfx_wraith_death", sound = "sfx_wraith_death", reach = 3f },
-            new BurstLook { prefab = "vfx_ghost_death", sound = "sfx_ghost_death", reach = 3f, off = new[] { "smoke_expl" }, rehue = true },
-            new BurstLook { prefab = "vfx_blob_attack", sound = "sfx_blob_attack", reach = 4f },
+            new BurstLook { prefab = "fx_fireskeleton_nova", sound = "sfx_imp_fireball_explode", lead = 1.5f, reach = 4.2f, lift = 0.33f },
+            new BurstLook { prefab = "fx_fenring_icenova", lead = 1.2f, reach = 7.0f, lift = 0.4f, off = new[] { "sfx_2", "sfx_3" }, once = true },
+            new BurstLook { prefab = "fx_himminafl_aoe", lead = 0.5f, reach = 2.9f },
+            new BurstLook { prefab = "vfx_wraith_death", sound = "sfx_wraith_death", reach = 4.8f },
+            new BurstLook { prefab = "vfx_ghost_death", sound = "sfx_ghost_death", reach = 1.6f, off = new[] { "smoke_expl" }, rehue = true },
+            new BurstLook { prefab = "vfx_blob_attack", sound = "sfx_blob_attack", reach = 5.1f },
         };
 
         private static readonly Dictionary<string, GameObject> burstTemplates = new Dictionary<string, GameObject>();
@@ -306,21 +310,28 @@ namespace PotatoFighter
                         emission.SetBursts(bursts);
                     }
             }
+            // A system that scales only its shape (the Blob's cloud) would keep its puffs at full size when the burst is
+            // made smaller; it is set to scale whole, like the rest (no change at the game's own size).
+            foreach (var ps in copy.GetComponentsInChildren<ParticleSystem>(true))
+            {
+                var main = ps.main;
+                if (main.scalingMode == ParticleSystemScalingMode.Shape) main.scalingMode = ParticleSystemScalingMode.Local;
+            }
             string recoloured = look != null && look.rehue ? ", " + Champions.Rehue(copy, ChampionBody.HueOf(Champions.Element.Spirit)) : "";
             burstTemplates[name] = copy;
-            if (Creatures.Diagnostics && look != null) Plugin.Log.LogInfo($"[Champion] burst {name} measured: {Measure(copy)}");
+            if (Creatures.Diagnostics && look != null) Plugin.Log.LogInfo($"[Champion] burst {name} measured at x{BurstReach(0f) / look.reach:0.00} (a 4 m burst): {Measure(copy, BurstReach(0f) / look.reach)}");
             if (Creatures.Diagnostics) Plugin.Log.LogInfo($"[Champion] burst part from the game's {name}: {copy.GetComponentsInChildren<ParticleSystem>(true).Length} particle systems, {copy.GetComponentsInChildren<Light>(true).Length} lights, {copy.GetComponentsInChildren<ZSFX>(true).Length} sounds, {left} parts left out, {pulses} repeats set to one{recoloured}");
             return copy;
         }
 
-        internal static float BurstReach(float size) => Mathf.Max(3f, 1.3f + 2f * size);
+        internal static float BurstReach(float size) => Mathf.Max(4f, 2.3f + 2f * size);
 
         // TEST ONLY: how far one of the game's bursts really spreads, so all six can be set to the same size from
         // numbers instead of by eye. A hidden copy (nothing drawn, no light, no sound) is run through 6 s in steps of
         // 0.1 s; every particle still visible (alpha 0.2 or more) counts at its distance from the centre along the
         // ground plus half its size, weighted by its area. Logged: the distance that holds half, 80% and 95% of what
         // is drawn over the whole run, the farthest, and the busiest moment.
-        private static string Measure(GameObject template)
+        private static string Measure(GameObject template, float k)
         {
             GameObject probe = null;
             try
@@ -333,6 +344,7 @@ namespace PotatoFighter
                 foreach (var c in probe.GetComponentsInChildren<LightLod>(true)) Object.DestroyImmediate(c);
                 foreach (var c in probe.GetComponentsInChildren<Light>(true)) Object.DestroyImmediate(c);
                 foreach (var r in probe.GetComponentsInChildren<ParticleSystemRenderer>(true)) r.enabled = false;
+                Scale(probe, k);
                 probe.transform.SetParent(null, false);
                 var centre = new Vector3(0f, -2000f, 0f);
                 probe.transform.position = centre;
@@ -380,6 +392,21 @@ namespace PotatoFighter
             }
             catch (System.Exception e) { return "failed: " + e.Message; }
             finally { if (probe) Object.Destroy(probe); }
+        }
+
+        // The game's particle systems scale by their own transform (scaling mode Local in the game's files, or set to
+        // it in BurstTemplate), so each is scaled, and each light's range.
+        private static int Scale(GameObject burst, float k)
+        {
+            int scaled = 0;
+            foreach (var ps in burst.GetComponentsInChildren<ParticleSystem>(true))
+            {
+                if (ps.main.scalingMode == ParticleSystemScalingMode.Hierarchy) continue;
+                ps.transform.localScale *= k;
+                scaled++;
+            }
+            foreach (var light in burst.GetComponentsInChildren<Light>(true)) light.range *= k;
+            return scaled;
         }
 
         [HarmonyPatch(typeof(Game), "Start")]
@@ -488,15 +515,8 @@ namespace PotatoFighter
                 if (!template) return;
                 float k = Radius / look.reach;
                 var nova = Instantiate(template, ground + Vector3.up * look.lift * k, Quaternion.identity, transform);
-                int scaled = 0;
-                foreach (var ps in nova.GetComponentsInChildren<ParticleSystem>(true))
-                {
-                    if (ps.main.scalingMode == ParticleSystemScalingMode.Hierarchy) continue;
-                    ps.transform.localScale *= k;
-                    scaled++;
-                }
-                foreach (var light in nova.GetComponentsInChildren<Light>(true)) light.range *= k;
-                if (Creatures.Diagnostics) Plugin.Log.LogInfo($"[Champion] burst ({Champions.ElementNames[(int)element]}): {look.prefab} made {BurstDelay - time:0.00} s before the burst, x{k:0.00} (reach {Radius:0.0} m against its own {look.reach:0.#} m), {scaled} particle systems scaled");
+                int scaled = Scale(nova, k);
+                if (Creatures.Diagnostics) Plugin.Log.LogInfo($"[Champion] burst ({Champions.ElementNames[(int)element]}): {look.prefab} made {BurstDelay - time:0.00} s before the burst, x{k:0.00} (reach {Radius:0.0} m; 95% of it lies within {look.reach:0.#} m at the game's size), {scaled} particle systems scaled");
             }
 
             private void Update()
