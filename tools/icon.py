@@ -15,8 +15,11 @@ U = np.frombuffer(b, "<f4", nv * 2, o).reshape(nv, 2).astype(float); o += nv * 8
 I = np.frombuffer(b, "<i4", ni, o).reshape(-1, 3)
 tex = np.asarray(Image.open(tex_path).convert("RGB"), float); th, tw = tex.shape[:2]
 # screen: u right, v up; haft (+Z) up-right, blades (X) down-right; depth toward the viewer = -Y
-s2 = np.sqrt(0.5)
-def screen(v): return np.stack([(v[:, 0] + v[:, 2]) * s2, (v[:, 2] - v[:, 0]) * s2, -v[:, 1]], 1)
+# tilt=deg: the haft's lean from upright (default 45, the game's diagonal weapon icons). The game's Scythe icon stands
+# nearly upright with the blade sweeping right from the top (Skadi's Reaper, 2026-11-22).
+TILT = np.radians(float(opt.get("tilt", 45)))
+ca, sa = np.cos(TILT), np.sin(TILT)
+def screen(v): return np.stack([v[:, 2] * sa + v[:, 0] * ca, v[:, 2] * ca - v[:, 0] * sa, -v[:, 1]], 1)
 k = 50
 bs = np.array([(i, j, k - i - j) for i in range(k + 1) for j in range(k + 1 - i)], float) / k
 Q = screen(np.einsum("sk,fkd->fsd", bs, P[I]).reshape(-1, 3))
@@ -32,10 +35,20 @@ FRAME = float(opt.get("frame", -1e9))
 Zs = np.einsum("sk,fkd->fsd", bs, P[I]).reshape(-1, 3)[:, 2]
 keep = Zs >= FRAME
 lo, hi = Q[keep, :2].min(0), Q[keep, :2].max(0)
-pad = BIG * float(opt.get("pad", 0.06))
-sc = (BIG - 2 * pad) / max(hi - lo)
-off = (BIG - (hi - lo) * sc) / 2
-x = ((Q[:, 0] - lo[0]) * sc + off[0]).astype(int); y = (BIG - 1 - ((Q[:, 1] - lo[1]) * sc + off[1])).astype(int)
+if "tip" in opt:
+    # Placed like the game's spear icons (measured 2026-11-22, `_work-2026-11-20-weapons\check\spear_icons.png`: the
+    # Ancient Bark and Bronze spears' tips at 0.70, 0.20 of the square, the haft leaving the left edge near the bottom):
+    # the point (the weapon's highest z) at tip=x,y (fractions, y down), scaled so the framed part (z >= frame) reaches
+    # the left edge; the rest of the haft runs off the corner.
+    tx, ty = (float(v) for v in opt["tip"].split(","))
+    tip = Q[np.argmax(Zs), :2]
+    sc = tx * BIG / (tip[0] - lo[0])
+    x = ((Q[:, 0] - tip[0]) * sc + tx * BIG).astype(int); y = (((tip[1] - Q[:, 1]) * sc) + ty * BIG).astype(int)
+else:
+    pad = BIG * float(opt.get("pad", 0.06))
+    sc = (BIG - 2 * pad) / max(hi - lo)
+    off = (BIG - (hi - lo) * sc) / 2
+    x = ((Q[:, 0] - lo[0]) * sc + off[0]).astype(int); y = (BIG - 1 - ((Q[:, 1] - lo[1]) * sc + off[1])).astype(int)
 order = np.argsort(Q[:, 2])
 ok = (x >= 0) & (x < BIG) & (y >= 0) & (y < BIG); order = order[ok[order]]
 img = np.zeros((BIG, BIG, 4)); img[y[order], x[order], :3] = c[order]; img[y[order], x[order], 3] = 255

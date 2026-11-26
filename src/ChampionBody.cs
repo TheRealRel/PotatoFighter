@@ -19,20 +19,61 @@ namespace PotatoFighter
     {
         // Prefab name -> body file. Size of a champion with a new body: the user, 2026-11-10 22:04, after seeing 1.75 in
         // game: "Reduce the size down to 1.25 or so" (the same 25% as other champions).
-        private static readonly Dictionary<string, string> Files = new Dictionary<string, string> { { "Greydwarf", "champion_greydwarf" } };
-        private static readonly Dictionary<string, string> Corpses = new Dictionary<string, string> { { "Greydwarf_ragdoll", "champion_greydwarf" } };
+        // The Troll (the user, 2026-11-14: design "Sun-struck", its left side turned to stone, a stone maul instead of the
+        // log): body and corpse share one file, as the game's troll_ragdoll uses the live Troll's own meshes and bones.
+        private static readonly Dictionary<string, string> Files = new Dictionary<string, string> { { "Greydwarf", "champion_greydwarf" }, { "Troll", "champion_troll" } };
+        private static readonly Dictionary<string, string> Corpses = new Dictionary<string, string> { { "Greydwarf_ragdoll", "champion_greydwarf" }, { "Troll_ragdoll", "champion_troll" } };
         internal const float Growth = 1.25f;
 
         internal static bool Has(Character c) => c && Files.ContainsKey(Utils.GetPrefabName(c.gameObject));
 
-        // The element look in its big claw hand (the user, 2026-11-11 01:14, after test-c5: the game's whole-body burning
-        // and poison looks "looked very generic", and by day the body was lost in them: "concentrate the fire, and
-        // centralize it on its larger palm"). Palm = the hand bone r_hand plus this offset in the bone's own space: 60% of
-        // the way from the bone to the centre of the claws (in the claws' grip; from the model's own claw vertices). The
-        // look there is the same game look, smaller: PalmShare x the size the whole-body look had (radius x 2).
-        private const string PalmBone = "r_hand";
-        private static readonly Vector3 PalmOffset = new Vector3(0.004071f, 0.002596f, -0.000981f);
+        // What differs per body file.
+        // - straw: the file's second part is the game's own straw cards (drawn with a copy of the creature's own material,
+        //   on the corpse too), not eye shapes (the Greydwarf's, drawn with the eye material, not on the corpse).
+        // - Palm: the element look sits in a big hand (the user, 2026-11-11 01:14, after test-c5: the game's whole-body
+        //   burning and poison looks "looked very generic", and by day the body was lost in them: "concentrate the fire,
+        //   and centralize it on its larger palm"). Palm = that hand bone plus an offset in the bone's own space: 60% of
+        //   the way from the bone to the centre of its fingers or claws (from the model's own vertices). The look there
+        //   is the same game look, smaller: PalmShare x the size the whole-body look had (radius x 2). The Troll's is
+        //   The Troll has none: its palm look was dropped with its rock throw (the user, 2026-11-14, after test-c12: the
+        //   palm fire "doesn't make sense if he doesn't throw stones"; after test-c13 the mirrored stone-hand throw was
+        //   rejected as uncanny and useless, and the user chose "remove both").
+        // - club: the weapon model shown instead of the game's own (its files in assets\: .mesh, _d.png, _e.png), on
+        //   the items named in clubItems; logSet: the item set a champion always gets (the club's attacks).
+        // - clubEnd: the point in the club's file frame where the element look sits (the user: "it needs to have the
+        //   element on the end - but subtle"): inside the blunt end of the stone (Tools\troll_throw\club_end.py).
+        //   With a club the element look is only there: no whole-body look either (LookOnClubOnly).
+        internal class Kind
+        {
+            internal bool straw;
+            internal string palmBone;
+            internal Vector3 palmOffset;
+            internal string club, logSet;
+            internal string[] clubItems;
+            internal Vector3 clubEnd;
+        }
+
+        private static readonly Dictionary<string, Kind> Kinds = new Dictionary<string, Kind>
+        {
+            { "champion_greydwarf", new Kind { palmBone = "r_hand", palmOffset = new Vector3(0.004071f, 0.002596f, -0.000981f) } },
+            { "champion_troll", new Kind { straw = true,
+                club = "champion_troll_club", logSet = "Log", clubItems = new[] { "troll_log_swing_v", "troll_log_swing_h" },
+                clubEnd = new Vector3(4.14f, 1.478f, -0.653f) } },
+        };
+
         internal const float PalmShare = 0.22f;
+        // The look on the club's end: half the palm's size (the Greydwarf's PalmShare), so it stays subtle.
+        internal const float ClubEndShare = 0.11f;
+
+        // A champion with a club shows its element look only on the club's end (Kind, clubEnd).
+        internal static bool LookOnClubOnly(Character c) =>
+            c && Files.TryGetValue(Utils.GetPrefabName(c.gameObject), out var file) && Kinds.TryGetValue(file, out var kind) && kind.club != null;
+
+        internal static Transform ClubEnd(Character c)
+        {
+            var worn = c ? c.GetComponent<Worn>() : null;
+            return worn ? worn.clubEnd : null;
+        }
         // The stone it throws carries the look too (the user: "add a fire effect to the thrown rock"), at this size.
         internal const float ThrownLook = 0.25f;
 
@@ -42,8 +83,9 @@ namespace PotatoFighter
             return worn ? worn.palm : null;
         }
 
-        private class Data
+        internal class Data
         {
+            internal Kind kind;
             internal string[] bones, corpseBones;
             internal Matrix4x4[] bind, corpseBind;
             internal Mesh mesh, corpseMesh;
@@ -55,15 +97,17 @@ namespace PotatoFighter
             internal Texture2D glowMap;
             internal readonly Dictionary<Champions.Element, Material> materials = new Dictionary<Champions.Element, Material>();
             internal readonly Dictionary<Champions.Element, Material> eyes = new Dictionary<Champions.Element, Material>();
+            internal Material straw;               // the game's straw material without the star colour (StrawMaterial)
         }
 
         private static readonly Dictionary<string, Data> loaded = new Dictionary<string, Data>();
 
         private static Data Load(string file)
+        { return LoadNow(file); }
+        private static Data LoadNow(string file)
         {
             if (loaded.TryGetValue(file, out var data)) return data;
             loaded[file] = null;
-            var watch = System.Diagnostics.Stopwatch.StartNew();   // TEST ONLY: what the first champion of a session costs
             string path = Path.Combine(Assets.Dir, file + ".body");
             if (!File.Exists(path)) { Plugin.Log.LogWarning("[Champion] missing " + path + "; those champions keep their own body."); return null; }
             try
@@ -71,7 +115,7 @@ namespace PotatoFighter
                 using (var r = new BinaryReader(File.OpenRead(path)))
                 {
                     if (new string(r.ReadChars(4)) != "PFB2") { Plugin.Log.LogWarning("[Champion] " + path + " isn't a body file of this version."); return null; }
-                    data = new Data();
+                    data = new Data { kind = Kinds.TryGetValue(file, out var kind) ? kind : new Kind() };
                     int vertices = r.ReadInt32(), indices = r.ReadInt32(), eyeIndices = r.ReadInt32(), bones = r.ReadInt32();
                     data.grow = r.ReadSingle();
                     data.bones = new string[bones];
@@ -93,7 +137,8 @@ namespace PotatoFighter
                     data.corpseBind = ReadMatrices(r, corpseBones);
                     var corpsePositions = ReadVectors(r, vertices);
                     var corpseWeights = ReadWeights(r, vertices);
-                    data.corpseMesh = MakeMesh(file + "_corpse", corpsePositions, normals, uvs, triangles, null, corpseWeights, data.corpseBind);
+                    // The corpse draws straw too (the game's troll_ragdoll does), but not eye shapes (the game's corpses have none).
+                    data.corpseMesh = MakeMesh(file + "_corpse", corpsePositions, normals, uvs, triangles, data.kind.straw ? eyeTriangles : null, corpseWeights, data.corpseBind);
                     int w = r.ReadInt32(), h = r.ReadInt32();
                     data.size = w;
                     var bytes = r.ReadBytes(w * h * 4);
@@ -115,7 +160,7 @@ namespace PotatoFighter
             for (int i = 0; i < glowPixels.Length; i++) { byte v = data.mask[i]; glowPixels[i] = new Color32(v, v, v, 255); }
             data.glowMap = Texture(file + "_glow", data.size, glowPixels);
             loaded[file] = data;
-            if (Creatures.Diagnostics) Plugin.Log.LogInfo($"[Champion] body {file}: {data.mesh.vertexCount} vertices, {data.mesh.GetTriangles(0).Length / 3} triangles, eyes {data.mesh.GetTriangles(1).Length / 3} triangles, {data.bones.Length} bones, corpse {data.corpseBones.Length} bones, texture {data.size} px with a normal map; read and built in {watch.Elapsed.TotalMilliseconds:0.0} ms");
+            if (Creatures.Diagnostics) Plugin.Log.LogInfo($"[Champion] body {file}: {data.mesh.vertexCount} vertices, {data.mesh.GetTriangles(0).Length / 3} triangles, {(data.kind.straw ? "straw" : "eyes")} {data.mesh.GetTriangles(1).Length / 3} triangles, corpse submeshes {data.corpseMesh.subMeshCount}, {data.bones.Length} bones, corpse {data.corpseBones.Length} bones, texture {data.size} px with a normal map");
             return data;
         }
 
@@ -246,6 +291,20 @@ namespace PotatoFighter
             return new Color(hue.r * cap, hue.g * cap, hue.b * cap, 1f);
         }
 
+        // No star colour on a champion's body (the user, 2026-11-15, after test-c16: "Keep it blue"). The game colours a
+        // starred creature through its material's _Hue, _Saturation and _Value (LevelEffects: the Troll's 2-star look is
+        // hue +0.44, saturation +0.2), which turns every colour in the texture: on the champion Troll the stone went
+        // navy, the moss blue, the teeth and straw cyan (test-c16). The body's material sets them to 0 (MaterialFor), and
+        // the game's straw cards get a copy of the creature's material with them at 0 too, so skin and straw match.
+        private static Material StrawMaterial(Data data, Material source)
+        {
+            if (data.straw) return data.straw;
+            var m = new Material(source) { name = "PotatoFighter_straw" };
+            foreach (var p in new[] { "_Hue", "_Saturation", "_Value" }) if (m.HasProperty(p)) m.SetFloat(p, 0f);
+            data.straw = m;
+            return m;
+        }
+
         // One material per body and element, a copy of the creature's own (Custom/Creature) so it is lit like the game's.
         private static Material MaterialFor(Data data, Material source, Champions.Element element, string file)
         {
@@ -265,6 +324,9 @@ namespace PotatoFighter
             m.mainTextureScale = Vector2.one;
             m.mainTextureOffset = Vector2.zero;
             if (m.HasProperty("_BumpMap")) m.SetTexture("_BumpMap", data.normalMap);
+            // Full strength: the Troll's stone relief is baked from the full model (test-c15); at the game Troll's 0.5
+            // it looked too weak in the previews (the user: "Yes, export it", strength 1.0). Flat maps don't care.
+            if (m.HasProperty("_BumpScale")) m.SetFloat("_BumpScale", 1f);
             if (m.HasProperty("_MetallicGlossMap")) m.SetTexture("_MetallicGlossMap", null);
             foreach (var p in new[] { "_Hue", "_Saturation", "_Value" }) if (m.HasProperty(p)) m.SetFloat(p, 0f);
             m.SetTexture("_EmissionMap", data.glowMap);
@@ -322,6 +384,12 @@ namespace PotatoFighter
                 foreach (var pair in data.materials)
                     if (pair.Value) pair.Value.SetColor("_EmissionColor", Glow(pair.Key, now));
             }
+            foreach (var club in clubs.Values)
+            {
+                if (club == null) continue;
+                foreach (var pair in club.materials)
+                    if (pair.Value) pair.Value.SetColor("_EmissionColor", Glow(pair.Key, now));
+            }
             if (Creatures.Diagnostics) Plugin.Log.LogInfo($"[Champion] bloom {(now ? "on" : "off")}: body glow set to its caps");
         }
 
@@ -336,27 +404,39 @@ namespace PotatoFighter
             internal Animator animator;
             internal AnimatorCullingMode culling;
             internal Transform palm;
+            internal Data data;
+            internal string file;
+            internal Material source;                                // the creature's own body material (the club's copies start from it)
+            internal GameObject club;                                // the club, inside the game's item in the right hand
+            internal List<Renderer> log = new List<Renderer>();     // the game's log model, switched off under the club
+            internal Transform clubEnd;                              // on the club: where its element look sits
+            internal int clubLayer = -1;
         }
 
         // Finds the game's skinned body among the object's renderers (the one whose bones carry every name the file
         // needs), switches off every renderer in its LOD group, and adds the new body on the same bones and in the group.
         private static Worn Dress(GameObject owner, Data data, string file, Champions.Element element, bool corpse)
+        { return DressNow(owner, data, file, element, corpse); }
+        private static Worn DressNow(GameObject owner, Data data, string file, Champions.Element element, bool corpse)
         {
             if (ChampionFx.Headless || data == null) return null;
             var existing = owner.GetComponent<Worn>();
             if (existing) return existing;
             string[] names = corpse ? data.corpseBones : data.bones;
+            // Of the renderers carrying every bone, the one with the biggest mesh: the Troll's Hair (its straw cards) has
+            // the same 57 bones as its Body, and the Body's bounds and material are the ones to copy.
             SkinnedMeshRenderer game = null;
             Transform[] bones = null;
             foreach (var smr in owner.GetComponentsInChildren<SkinnedMeshRenderer>(true))
             {
                 if (!smr || smr.bones == null) continue;
+                if (game && (!smr.sharedMesh || (game.sharedMesh && smr.sharedMesh.vertexCount <= game.sharedMesh.vertexCount))) continue;
                 var byName = new Dictionary<string, Transform>();
                 foreach (var b in smr.bones) if (b) byName[b.name] = b;
                 var found = new Transform[names.Length];
                 bool all = true;
                 for (int i = 0; i < names.Length && all; i++) all = byName.TryGetValue(names[i], out found[i]);
-                if (all) { game = smr; bones = found; break; }
+                if (all) { game = smr; bones = found; }
             }
             if (!game)
             {
@@ -365,6 +445,8 @@ namespace PotatoFighter
             }
             var worn = owner.AddComponent<Worn>();
             worn.element = element;
+            worn.data = data;
+            worn.file = file;
             worn.lod = game.GetComponentInParent<LODGroup>();
             var go = new GameObject("PotatoFighter_ChampionBody") { layer = game.gameObject.layer };
             go.transform.SetParent(game.transform.parent, false);
@@ -382,7 +464,10 @@ namespace PotatoFighter
             body.shadowCastingMode = game.shadowCastingMode;
             body.receiveShadows = game.receiveShadows;
             var bodyMaterial = MaterialFor(data, game.sharedMaterial, element, file);
-            if (corpse) body.sharedMaterial = bodyMaterial;
+            // Straw: the game's own straw cards with a copy of the creature's own material (the Troll's Body and Hair
+            // both use 'troll': Custom/Creature, cutout 0.29, both sides drawn), without the star colour, alive and dead.
+            if (data.kind.straw) body.sharedMaterials = new[] { bodyMaterial, StrawMaterial(data, game.sharedMaterial) };
+            else if (corpse) body.sharedMaterial = bodyMaterial;
             else
             {
                 Material eyeSource = null;   // the game's eye planes (Plane, Plane.001) carry eye_blue
@@ -392,6 +477,7 @@ namespace PotatoFighter
                 if (Creatures.Diagnostics) Plugin.Log.LogInfo($"[Champion] eyes from {(eyeSource ? eyeSource.name + " (" + eyeSource.shader.name + ")" : "no game eye: the body material")}");
             }
             worn.body = body;
+            worn.source = game.sharedMaterial;
             // The game's renderers in the same LOD group (the Greydwarf: body, back stone, both eyes; its corpse: body and
             // stone) are switched off; the new body takes their place in the group.
             var hide = new List<Renderer>();
@@ -414,7 +500,17 @@ namespace PotatoFighter
                 }
                 worn.lod.SetLODs(lods);
             }
-            else hide.Add(game);
+            else
+            {
+                // No LOD group: every skinned renderer of the creature (the Troll's Body and Hair alike); not mesh
+                // renderers, which include the weapon in its hand.
+                foreach (var r in owner.GetComponentsInChildren<SkinnedMeshRenderer>(true))
+                    if (r && r != body && !hide.Contains(r)) hide.Add(r);
+            }
+            // With straw of our own, the game's straw goes too even if it isn't in the LOD group (no double straw).
+            if (data.kind.straw)
+                foreach (var r in owner.GetComponentsInChildren<SkinnedMeshRenderer>(true))
+                    if (r && r != body && !hide.Contains(r)) hide.Add(r);
             foreach (var r in hide) if (r.enabled) { r.enabled = false; worn.hidden.Add(r); }
             // The creature's Animator (the Greydwarf's: Cull Update Transforms) stops moving the bones while it thinks
             // its renderers can't be seen, and it only knows the game's own, now switched off: the body stood frozen in
@@ -423,11 +519,11 @@ namespace PotatoFighter
             if (!corpse)
             {
                 for (int i = 0; i < names.Length; i++)
-                    if (names[i] == PalmBone)
+                    if (names[i] == data.kind.palmBone)
                     {
                         var palm = new GameObject("PotatoFighter_Palm").transform;
                         palm.SetParent(bones[i], false);
-                        palm.localPosition = PalmOffset;
+                        palm.localPosition = data.kind.palmOffset;
                         palm.localRotation = Quaternion.identity;
                         worn.palm = palm;
                     }
@@ -438,24 +534,7 @@ namespace PotatoFighter
                     worn.animator.cullingMode = AnimatorCullingMode.AlwaysAnimate;
                 }
             }
-            if (Creatures.Diagnostics)
-            {
-                // TEST ONLY: the file's bindposes against the game mesh's own, by bone name.
-                float diff = -1f;
-                var gm = game.sharedMesh;
-                if (gm && gm.bindposes != null && gm.bindposes.Length == game.bones.Length)
-                {
-                    diff = 0f;
-                    var index = new Dictionary<string, int>();
-                    for (int i = 0; i < game.bones.Length; i++) if (game.bones[i]) index[game.bones[i].name] = i;
-                    var own = corpse ? data.corpseBind : data.bind;
-                    for (int i = 0; i < names.Length; i++)
-                        for (int k = 0; k < 16; k++) diff = Mathf.Max(diff, Mathf.Abs(own[i][k] - gm.bindposes[index[names[i]]][k]));
-                }
-                var hiddenNames = new List<string>();
-                foreach (var r in worn.hidden) hiddenNames.Add(r.name);
-                Plugin.Log.LogInfo($"[Champion] {(corpse ? "corpse" : "body")} {file} ({Champions.ElementNames[(int)element]}) on {Utils.GetPrefabName(owner)}: {names.Length} bones from {game.name}, bindposes vs the game's: max {diff:0.######}, LOD group {(worn.lod ? "yes" : "no")}, switched off: {string.Join(", ", hiddenNames)}, animator {(worn.animator ? worn.culling + " -> " + worn.animator.cullingMode : (corpse ? "none (corpse)" : "NOT FOUND"))}");
-            }
+            if (!corpse) ArmClub(worn);   // the game's item may already be in its hand (a champion is made after Start)
             return worn;
         }
 
@@ -480,6 +559,8 @@ namespace PotatoFighter
             }
             if (worn.body) Object.Destroy(worn.body.gameObject);
             if (worn.palm) Object.Destroy(worn.palm.gameObject);
+            if (worn.club) Object.Destroy(worn.club);
+            foreach (var r in worn.log) if (r) r.enabled = true;
             Object.Destroy(worn);
         }
 
@@ -532,6 +613,234 @@ namespace PotatoFighter
             }
         }
     
+        // ------------------------------------------------------------------ the club
+        // The Troll champion's stone maul (the user, 2026-11-14; champion-models doc, "The club"), shown instead of the
+        // game's log. The game puts an item in the hand by instantiating its 'attach' and parenting it to the hand bone
+        // keeping its world size (VisEquipment.AttachItem: SetParent(joint)), again whenever the AI swaps between the
+        // log's two swings. The club goes inside that instance at the log's place (the club's file is made in the
+        // attach's own frame) and the log's model is switched off; the swing trail stays. Hits are the game's attack,
+        // as with the log.
+        private class ClubData
+        {
+            internal Mesh mesh;
+            internal Color32[] colour;
+            internal byte[] mask;   // 255: crack core (glows, element colour)
+            internal int size;
+            internal Texture2D glowMap;
+            internal readonly Dictionary<Champions.Element, Material> materials = new Dictionary<Champions.Element, Material>();
+        }
+
+        private static readonly Dictionary<string, ClubData> clubs = new Dictionary<string, ClubData>();
+        private static readonly AccessTools.FieldRef<VisEquipment, GameObject> RightItem = AccessTools.FieldRefAccess<VisEquipment, GameObject>("m_rightItemInstance");
+        private static readonly AccessTools.FieldRef<VisEquipment, int> RightItemHash = AccessTools.FieldRefAccess<VisEquipment, int>("m_currentRightItemHash");
+
+        private static ClubData LoadClub(string name)
+        {
+            if (clubs.TryGetValue(name, out var club)) return club;
+            clubs[name] = null;
+            try
+            {
+                var mesh = Assets.LoadMesh(name);
+                Color32[] Pixels(string file)
+                {
+                    // Readable (Assets.LoadTexture marks its textures unreadable), point-filtered like the body's.
+                    var t = new Texture2D(2, 2, TextureFormat.RGBA32, false);
+                    if (!ImageConversion.LoadImage(t, File.ReadAllBytes(Path.Combine(Assets.Dir, file)), false)) throw new IOException("couldn't read " + file);
+                    var p = t.GetPixels32(); Object.Destroy(t); return p;
+                }
+                var colour = Pixels(name + "_d.png"); var glow = Pixels(name + "_e.png");
+                int size = Mathf.RoundToInt(Mathf.Sqrt(colour.Length));
+                if (!mesh || size * size != colour.Length || glow.Length != colour.Length) throw new IOException("mesh or textures missing or not square");
+                club = new ClubData { mesh = mesh, colour = colour, size = size, mask = new byte[glow.Length] };
+                var glowPixels = new Color32[glow.Length];
+                for (int i = 0; i < glow.Length; i++) { byte v = glow[i].r >= 128 ? (byte)255 : (byte)0; club.mask[i] = v; glowPixels[i] = new Color32(v, v, v, 255); }
+                club.glowMap = Texture(name + "_glow", size, glowPixels);
+                clubs[name] = club;
+                if (Creatures.Diagnostics) Plugin.Log.LogInfo($"[Champion] club {name}: {mesh.vertexCount} vertices, {mesh.triangles.Length / 3} triangles, texture {size} px");
+            }
+            catch (System.Exception e) { Plugin.Log.LogWarning($"[Champion] couldn't load the club {name}: {e.Message}; the game's own weapon stays."); }
+            return club;
+        }
+
+        // Like the body's material: a copy of the creature's own, the crack cores painted and glowing in the element colour.
+        private static Material ClubMaterial(ClubData club, Material source, Champions.Element element, string name)
+        {
+            if (club.materials.TryGetValue(element, out var made) && made) return made;
+            var pixels = (Color32[])club.colour.Clone();
+            var hue = Hues[(int)element];
+            for (int i = 0; i < pixels.Length; i++)
+            {
+                if (club.mask[i] != 255) continue;
+                var p = pixels[i];
+                pixels[i] = element == Champions.Element.Smoke
+                    ? new Color32((byte)(p.r * SmokeCrack), (byte)(p.g * SmokeCrack), (byte)(p.b * SmokeCrack), 255)
+                    : new Color32((byte)Mathf.Round(hue.r * CrackPaint * 255f), (byte)Mathf.Round(hue.g * CrackPaint * 255f), (byte)Mathf.Round(hue.b * CrackPaint * 255f), 255);
+            }
+            var m = new Material(source) { name = $"PotatoFighter_{name}_{Champions.ElementNames[(int)element]}" };
+            m.SetTexture("_MainTex", Texture($"{name}_{Champions.ElementNames[(int)element]}", club.size, pixels));
+            m.mainTextureScale = Vector2.one;
+            m.mainTextureOffset = Vector2.zero;
+            if (m.HasProperty("_BumpMap")) m.SetTexture("_BumpMap", null);
+            if (m.HasProperty("_MetallicGlossMap")) m.SetTexture("_MetallicGlossMap", null);
+            foreach (var p in new[] { "_Hue", "_Saturation", "_Value" }) if (m.HasProperty(p)) m.SetFloat(p, 0f);
+            m.SetTexture("_EmissionMap", club.glowMap);
+            m.SetColor("_EmissionColor", Glow(element, Bloom()));
+            club.materials[element] = m;
+            return m;
+        }
+
+        // Puts the club into the item in the right hand when that item is one of the club's (the log's two swings), and
+        // keeps it at the champion's size: the item keeps world size 1 when attached, so its size depends on whether it
+        // was attached before or after the champion grew; the club takes the creature's scale against its prefab's.
+        // Between the two swings' items the club is moved, not made again, so its end look stays on it.
+        private static void ArmClub(Worn worn)
+        {
+            if (!worn || worn.data == null || worn.data.kind.club == null || ChampionFx.Headless) return;
+            var vis = worn.GetComponent<VisEquipment>();
+            if (!vis) return;
+            var item = RightItem(vis);
+            var prefab = ObjectDB.instance ? ObjectDB.instance.GetItemPrefab(RightItemHash(vis)) : null;
+            Transform parent = null;
+            if (item && prefab && System.Array.IndexOf(worn.data.kind.clubItems, prefab.name) >= 0) parent = item.transform;
+            worn.log.RemoveAll(r => !r);
+            if (!parent)
+            {
+                if (worn.club) { Object.Destroy(worn.club); worn.club = null; }
+                return;
+            }
+            bool moved = false;
+            if (worn.club && worn.club.transform.parent != parent)
+            {
+                worn.club.transform.SetParent(parent, false);
+                worn.club.transform.localPosition = Vector3.zero;
+                worn.club.transform.localRotation = Quaternion.identity;
+                moved = true;
+            }
+            if (!worn.club)
+            {
+                var club = LoadClub(worn.data.kind.club);
+                if (club == null || !worn.source) return;
+                var go = new GameObject("PotatoFighter_Club");
+                go.transform.SetParent(parent, false);
+                go.transform.localPosition = Vector3.zero;
+                go.transform.localRotation = Quaternion.identity;
+                go.AddComponent<MeshFilter>().sharedMesh = club.mesh;
+                var mr = go.AddComponent<MeshRenderer>();
+                mr.sharedMaterial = ClubMaterial(club, worn.source, worn.element, worn.data.kind.club);
+                mr.shadowCastingMode = ShadowCastingMode.On;
+                var end = new GameObject("PotatoFighter_ClubEnd").transform;
+                end.SetParent(go.transform, false);
+                end.localPosition = worn.data.kind.clubEnd;
+                end.localRotation = Quaternion.identity;
+                worn.clubEnd = end;
+                worn.club = go;
+                moved = true;
+            }
+            if (moved)
+            {
+                // The log's model goes off in each new item instance; the club takes the log's layer (the body's when
+                // the hand holds no item, before any log was seen).
+                if (item)
+                    foreach (var r in item.GetComponentsInChildren<MeshRenderer>(true))
+                        if (r && r.name == "log") { worn.clubLayer = r.gameObject.layer; if (r.enabled) { r.enabled = false; worn.log.Add(r); } }
+                int layer = worn.clubLayer >= 0 ? worn.clubLayer : (worn.body ? worn.body.gameObject.layer : parent.gameObject.layer);
+                worn.club.layer = layer;
+                if (Creatures.Diagnostics) Plugin.Log.LogInfo($"[Champion] club in the hand of {Utils.GetPrefabName(worn.gameObject)} ({(prefab ? prefab.name : "?")}): the log's model switched off ({worn.log.Count} renderer(s)), holder world scale {parent.lossyScale.x:0.###}");
+            }
+            // How much bigger the hand is than in the prefab: the champion's growth and anything else that scales the model.
+            var own = ZNetScene.instance ? ZNetScene.instance.GetPrefab(Utils.GetPrefabName(worn.gameObject)) : null;
+            var ownVis = own ? own.GetComponent<VisEquipment>() : null;
+            float baseHand = ownVis && ownVis.m_rightHand ? ownVis.m_rightHand.lossyScale.x : 0f;
+            float want = baseHand > 0f && vis.m_rightHand ? vis.m_rightHand.lossyScale.x / baseHand : 1f;
+            float parentScale = worn.club.transform.parent.lossyScale.x;
+            if (parentScale > 0f)
+            {
+                var scale = Vector3.one * (want / parentScale);
+                if ((worn.club.transform.localScale - scale).sqrMagnitude > 1e-8f)
+                {
+                    worn.club.transform.localScale = scale;
+                    if (Creatures.Diagnostics) Plugin.Log.LogInfo($"[Champion] club of {Utils.GetPrefabName(worn.gameObject)} sized to x{want:0.###} of the log (its item at world scale {parentScale:0.###})");
+                }
+            }
+        }
+
+        // From Champions.Look every half second: the club's size follows the champion's growth.
+        internal static void KeepClub(Character c)
+        {
+            var worn = c ? c.GetComponent<Worn>() : null;
+            if (worn) ArmClub(worn);
+        }
+
+        [HarmonyPatch(typeof(VisEquipment), "SetRightHandEquipped")]
+        internal static class ClubInHand
+        {
+            private static void Postfix(VisEquipment __instance, bool __result)
+            {
+                if (!__result) return;
+                var worn = __instance.GetComponent<Worn>();
+                if (worn) ArmClub(worn);
+            }
+        }
+
+        // ------------------------------------------------------------------ always the club's attacks
+        // A Troll picks one of its item sets (Unarmed, Unarmed, Log) by its ZDO seed in Humanoid.GiveDefaultItems, which
+        // Humanoid.Start runs on every player's game. A champion Troll always gets the Log set (the club's swings): a
+        // champion loaded again gets it in GiveDefaultItems; one made after Start (a few frames after spawning) has its
+        // items taken off and given again, on every game where its look goes on (Champions.Look), so whichever game
+        // owns it later has the set too. It never punches or throws (test-c13's rock throw was removed, see Kind).
+        private static readonly Dictionary<string, Humanoid.ItemSet> clubSets = new Dictionary<string, Humanoid.ItemSet>();
+
+        private static Humanoid.ItemSet ClubSet(Humanoid h)
+        {
+            if (!h || !Champions.Is(h) || !Files.TryGetValue(Utils.GetPrefabName(h.gameObject), out var file)) return null;
+            if (!Kinds.TryGetValue(file, out var kind) || kind.logSet == null || h.m_randomSets == null) return null;
+            string key = Utils.GetPrefabName(h.gameObject);
+            if (clubSets.TryGetValue(key, out var made) && made != null) return made;
+            foreach (var set in h.m_randomSets)
+                if (set != null && set.m_name == kind.logSet) { made = set; break; }
+            if (made == null) return null;
+            clubSets[key] = made;
+            return made;
+        }
+
+        [HarmonyPatch(typeof(Humanoid), nameof(Humanoid.GiveDefaultItems))]
+        internal static class AlwaysClubSet
+        {
+            private static void Prefix(Humanoid __instance, out Humanoid.ItemSet[] __state)
+            {
+                __state = null;
+                var set = ClubSet(__instance);
+                if (set == null) return;
+                __state = __instance.m_randomSets;
+                __instance.m_randomSets = new[] { set };   // the game's own pick, with one set to pick from
+            }
+
+            private static void Finalizer(Humanoid __instance, Humanoid.ItemSet[] __state)
+            {
+                if (__state != null) __instance.m_randomSets = __state;
+            }
+        }
+
+        internal static void EnsureClubSet(Character c)
+        {
+            var h = c as Humanoid;
+            var set = ClubSet(h);
+            if (set == null) return;
+            var inventory = h.GetInventory();
+            var items = inventory.GetAllItems();
+            if (items.Count == 0) return;   // Start hasn't given its items yet: AlwaysClubSet picks the set then
+            // Done when it holds every item of the set.
+            bool all = true;
+            foreach (var p in set.m_items)
+                if (p && !items.Exists(i => i.m_dropPrefab && i.m_dropPrefab.name == p.name)) { all = false; break; }
+            if (all) return;
+            var before = string.Join(", ", items.ConvertAll(i => i.m_dropPrefab ? i.m_dropPrefab.name : i.m_shared.m_name));
+            h.UnequipAllItems();
+            foreach (var i in new List<ItemDrop.ItemData>(items)) inventory.RemoveItem(i);
+            h.GiveDefaultItems();
+            if (Creatures.Diagnostics) Plugin.Log.LogInfo($"[Champion] {Utils.GetPrefabName(c.gameObject)} given the {set.m_name} set: {before} -> {string.Join(", ", inventory.GetAllItems().ConvertAll(i => i.m_dropPrefab ? i.m_dropPrefab.name : i.m_shared.m_name))}");
+        }
+
         // ------------------------------------------------------------------ the thrown stone
         // A champion with a new body throws its stones with its element on them. The owner's Projectile.Setup marks the
         // projectile's ZDO; every other player's game sees the mark when the projectile loads (Awake).

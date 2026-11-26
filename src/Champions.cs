@@ -2,7 +2,7 @@
 // six elements (the user's choice, 2026-11-08: fire, frost, lightning, smoke, spirit, poison; random). The element is worn
 // as the game's own status effect look (the flames, frost, sparks or smoke the game puts on a burning, frozen or shocked
 // creature), part of each hit becomes that element's damage (so the game's own burning, frost, lightning, poison and
-// spirit effects follow), and the champion resists its own element. Its trophy always drops and its drops are tripled.
+// spirit effects follow), and the champion resists its own element. Its trophy always drops, exactly one.
 using System.Collections.Generic;
 using System.Linq;
 using HarmonyLib;
@@ -21,7 +21,6 @@ namespace PotatoFighter
 
         private const float BaseChance = 0.01f, Spacing = 250f, Growth = 1.25f, DungeonHeight = 4500f;
         internal const float ElementShare = 0.3f;
-        internal static float RateOverride = 1f;   // TEST ONLY: pf_rate
 
         internal static Element Get(Character c) => (Element)(Creatures.Zdo(c)?.GetInt(Key) ?? 0);
         internal static bool Is(Character c) => Get(c) != Element.None;
@@ -33,7 +32,11 @@ namespace PotatoFighter
         {
             if (!Plugin.ChampionsOn.Value || most <= 0) return false;
             if (!(c.GetComponent<BaseAI>() is MonsterAI ai) || ai.IsEventCreature()) return false;
-            float chance = BaseChance * Plugin.ChampionChance.Value / 100f * RateOverride;
+            // Only the creatures with their own champion body: Greydwarf and Troll (the user, 2026-11-21: "We have two
+            // champions- greydwarf and troll", then "Greydwarf and Troll only"; until test-c36 any monster could be one).
+            if (!ChampionBody.Has(c)) return false;
+            if (Bands.IsMember(c)) return false;   // a champion's band member stays an ordinary creature
+            float chance = BaseChance * Plugin.ChampionChance.Value / 100f;
             if (Random.value >= chance) return false;
             if (Character.GetAllCharacters().Any(o => o && o != c && Is(o) && Vector3.Distance(o.transform.position, c.transform.position) < Spacing)) return false;
             Make(c, most, Element.None);
@@ -42,6 +45,8 @@ namespace PotatoFighter
 
         // Stars: the place's most + 1, at least 3, capped by Creature max stars and 5. One modifier (never Splitting).
         internal static void Make(Character c, int most, Element element)
+        { MakeNow(c, most, element); }
+        private static void MakeNow(Character c, int most, Element element)
         {
             var zdo = Creatures.Zdo(c);
             if (zdo == null) return;
@@ -55,6 +60,7 @@ namespace PotatoFighter
             zdo.Set(ZDOVars.s_overrideHoverName, name);
             var p = c.transform.position;
             Plugin.Log.LogInfo($"[Champion] {Utils.GetPrefabName(c.gameObject)} became {name} ({ElementNames[(int)element]}, {stars} stars, {Creatures.Get(c)}) in {Heightmap.FindBiome(p)} at ({p.x:0}, {p.z:0})");
+            Bands.Make(c);       // its band first (Bands.cs), so the warning the look can show at once names it (test-c22)
             Attach(c, "made");   // its look goes on now, on its owner's game, before it is drawn as a plain creature
         }
 
@@ -141,27 +147,30 @@ namespace PotatoFighter
         }
 
         // ------------------------------------------------------------------ loot and death
-        // Its trophy always drops (once) and everything else it drops is tripled. On the owner, when it dies.
+        // Its trophy always drops, exactly one; everything else drops as for any creature of its stars. On the owner,
+        // when it dies. It runs after the other mods' drop patches (Priority.Last): Potato Tweaks' "Multiply trophies
+        // too" turned a champion's trophy into 3 and this kept them (test-c14, the user: "4 trophies all at once is too
+        // much"). The old x3 on its other drops is gone: on top of the stars' x2.5 and Tweaks' x3 it made about x22 of a
+        // plain Troll (the user, 2026-11-15: "Why the fuck would 22x drops be okay?", then "Yes, remove it").
         [HarmonyPatch(typeof(CharacterDrop), nameof(CharacterDrop.GenerateDropList))]
         internal static class Loot
         {
+            [HarmonyPriority(Priority.Last)]
             private static void Postfix(CharacterDrop __instance, List<KeyValuePair<GameObject, int>> __result)
             {
                 if (!Creatures.On || __result == null) return;
                 var c = __instance.GetComponent<Character>();
                 if (!c || !Is(c)) return;
-                bool trophy = false;
-                for (int i = 0; i < __result.Count; i++)
+                GameObject trophy = null;
+                for (int i = __result.Count - 1; i >= 0; i--)
                 {
                     var item = __result[i];
-                    if (IsTrophy(item.Key)) { trophy = true; continue; }
-                    __result[i] = new KeyValuePair<GameObject, int>(item.Key, item.Value * 3);
+                    if (!IsTrophy(item.Key)) continue;
+                    if (!trophy) trophy = item.Key;
+                    __result.RemoveAt(i);
                 }
-                if (!trophy)
-                {
-                    var drop = __instance.m_drops?.FirstOrDefault(d => d != null && IsTrophy(d.m_prefab));
-                    if (drop != null) __result.Add(new KeyValuePair<GameObject, int>(drop.m_prefab, 1));
-                }
+                if (!trophy) trophy = __instance.m_drops?.FirstOrDefault(d => d != null && IsTrophy(d.m_prefab))?.m_prefab;
+                if (trophy) __result.Add(new KeyValuePair<GameObject, int>(trophy, 1));
             }
 
             private static bool IsTrophy(GameObject prefab)
@@ -176,6 +185,8 @@ namespace PotatoFighter
         internal static class Death
         {
             private static void Prefix(Character __instance)
+            { PrefixNow(__instance); }
+            private static void PrefixNow(Character __instance)
             {
                 if (!Creatures.On || !Is(__instance)) return;
                 var element = Get(__instance);
@@ -332,27 +343,29 @@ namespace PotatoFighter
         {
             private Character character;
             private GameObject effect;
+            private GameObject endEffect;   // the look on its club's end (ChampionBody.ClubEnd)
             private Vector3 lastSet;
             private float next;
-            private int made;
-            private bool alerted, enraged;
-            private int unnoticed;   // TEST ONLY: half seconds near you without turning alert
-            private MonsterAI ai;
-            private float minInterval, growth = Growth;
+            private bool alerted, warned;   // warned: the 90 m warning shown for this approach
+            private float growth = Growth;
+            // Its marker on the minimap and the map (the user, 2026-11-21: "Champions need a map marker on the mini map and
+            // map"; chose the creature's trophy as the icon and "while it's nearby"). Only on this player's game, never
+            // saved: your game only has the champions near you (roughly 100-150 m), so the marker follows it live and goes
+            // when it dies, is tamed, or is no longer near. Pin type Boss (its filter and size); icon its trophy.
+            private Minimap.PinData pin;
 
             // Called right after the component is added (not Unity's Start, which waits for the next frame): body, size
             // and element look are all on before the creature is first drawn.
             internal void Begin(string how)
+            { BeginNow(how); }
+            private void BeginNow(string how)
             {
                 character = GetComponent<Character>();
                 Resist(character, Get(character));
                 alerted = Creatures.Zdo(character)?.GetBool(ZDOVars.s_alert) ?? false;   // already alert when loaded: no roar
-                ai = GetComponent<MonsterAI>();
-                if (ai) minInterval = ai.m_minAttackInterval;
                 ChampionBody.Wear(character, Get(character));   // a new body, for creatures that have one (ChampionBody)
+                ChampionBody.EnsureClubSet(character);          // a champion Troll always swings its club (the Log set)
                 growth = ChampionBody.Has(character) ? ChampionBody.Growth : Growth;
-                // TEST ONLY: which path dressed it, and in which frame (pf_champion and "became" log theirs too).
-                if (Creatures.Diagnostics) Plugin.Log.LogInfo($"[Champion] {NameOf(character)} got its look ({how}) in frame {Time.frameCount}");
                 Grow();   // before the element look: its size comes from the creature's radius, which includes the size
                 Tick();
                 next = Time.time + 0.5f;
@@ -373,60 +386,44 @@ namespace PotatoFighter
             {
                 if (!character) return;
                 Grow();
+                if (pin != null) pin.m_pos = transform.position;
                 if (Time.time < next) return;
                 next = Time.time + 0.5f;
                 Tick();
             }
 
             private void Tick()
+            { TickNow(); }
+            private void TickNow()
             {
                 var element = Get(character);
                 if (element == Element.None || !Creatures.On) { Destroy(this); return; }
                 // Roar: it has just turned alert (the game's synced flag), you're near, and it isn't tame.
                 var zdo = Creatures.Zdo(character);
                 bool alertNow = zdo != null && zdo.GetBool(ZDOVars.s_alert);
+                // The earlier warning (the user, 2026-11-16: "needs to happen to give people enough time to run or fight"; chose
+                // the warning only): within 90 m (3x the game's 30 m sight) of a champion that hasn't noticed you, once per approach
+                // (again after you were 110 m away).
+                if (Player.m_localPlayer && !character.IsTamed() && !character.IsDead())
+                {
+                    float d = Vector3.Distance(Player.m_localPlayer.transform.position, transform.position);
+                    if (!warned && !alertNow && d < ChampionFx.WarnRange) { warned = true; ChampionFx.Warn(character, element); }
+                    else if (warned && d > ChampionFx.WarnReset) warned = false;
+                }
                 if (alertNow && !alerted && !character.IsTamed() && !character.IsDead() && Player.m_localPlayer &&
                     Vector3.Distance(Player.m_localPlayer.transform.position, transform.position) < ChampionFx.NoticeRange)
                     ChampionFx.Notice(character, element);
                 alerted = alertNow;
-                // TEST ONLY: a champion within 20 m that hasn't turned alert after 3 s says what the game's own senses
-                // report (the user, 2026-11-13, test-c10: "they didn't announce themselves or attack me"; that log has
-                // no "noticed you" line for any of three, and nothing about senses changed since test-c9, where both did).
-                if (Creatures.Diagnostics && unnoticed >= 0)
-                {
-                    var you = Player.m_localPlayer;
-                    var senses = GetComponent<BaseAI>();
-                    if (alertNow || !you || !senses || character.IsTamed() || character.IsDead()) unnoticed = alertNow ? -1 : 0;
-                    else if (Vector3.Distance(you.transform.position, transform.position) < 20f && ++unnoticed == 6)
-                    {
-                        unnoticed = -1;
-                        var net = Creatures.View(character);
-                        Plugin.Log.LogInfo($"[Champion] {NameOf(character)} hasn't noticed you after 3 s at {Vector3.Distance(you.transform.position, transform.position):0.0} m: " +
-                            $"ghost mode {you.InGhostMode()}, fly mode {you.InDebugFlyMode()}, god mode {you.InGodMode()}, " +
-                            $"passive-enemies world setting {(ZoneSystem.instance && ZoneSystem.instance.GetGlobalKey(GlobalKeys.PassiveMobs))}, " +
-                            $"it can see you {senses.CanSeeTarget(you)}, hear you {senses.CanHearTarget(you)}, alerted {senses.IsAlerted()}, " +
-                            $"view range {senses.m_viewRange:0.#} m, view angle {senses.m_viewAngle:0.#}, hear range {senses.m_hearRange:0.#} m, simulated here {(net && net.IsOwner())}");
-                    }
-                }
-                // Enrage, on the owner (where its AI runs): below 30% health the AI's gap between attacks is cut (each
-                // weapon's wait is cut in ChampionFx.EnragedAttack).
-                var view = Creatures.View(character);
-                bool enrage = ai && view && view.IsValid() && view.IsOwner() && ChampionFx.Enraged(character);
-                if (enrage != enraged)
-                {
-                    enraged = enrage;
-                    if (ai) ai.m_minAttackInterval = enrage ? minInterval * ChampionFx.EnrageInterval : minInterval;
-                    if (Creatures.Diagnostics) Plugin.Log.LogInfo($"[Champion] {NameOf(character)} {(enrage ? "is enraged" : "calms down")} at {character.GetHealthPercentage():P0} health");
-                }
+                Mark(!character.IsDead() && !character.IsTamed());
                 ChampionBody.Refresh();   // the body's glow follows the bloom setting
+                ChampionBody.KeepClub(character);   // the club in its hand, at the champion's size
                 bool show = Plugin.ChampionEffects.Value && !character.IsDead() && !ChampionFx.Headless;   // a dedicated server draws nothing
-                if (show && !effect)
+                // A champion with a club has its look only on the club's end (no palm, no whole-body look).
+                if (show && !effect && !ChampionBody.LookOnClubOnly(character))
                 {
                     var template = Template(element);
                     if (template)
                     {
-                        // TEST ONLY log: a look made again means the game's effect ended by itself.
-                        if (Creatures.Diagnostics && made++ > 0 && made <= 4) Plugin.Log.LogInfo($"[Champion] {NameOf(character)}'s {ElementNames[(int)element]} look ended by itself and was made again ({made - 1})");
                         // With a new body the look sits in its big claw hand, smaller (ChampionBody.Palm); otherwise
                         // on the whole creature, as the game puts a status effect's look.
                         var palm = ChampionBody.Palm(character);
@@ -434,17 +431,66 @@ namespace PotatoFighter
                         effect = Instantiate(template, palm ? palm.position : character.GetCenterPoint(), palm ? palm.rotation : transform.rotation);
                         effect.transform.localScale = new Vector3(scale, scale, scale);
                         effect.transform.SetParent(palm ? palm : transform, true);
-                        if (Creatures.Diagnostics && palm && made == 1) Plugin.Log.LogInfo($"[Champion] {NameOf(character)}'s {ElementNames[(int)element]} look in its palm: size {scale:0.###} (radius {character.GetRadius():0.###})");
                     }
                 }
                 else if (!show && effect) Destroy(effect);
+                // The same look, half the Greydwarf palm's share, on the club's end (the user, 2026-11-14: "subtle"). It goes with the
+                // club when the club goes, and is made again here when the club is back.
+                var end = ChampionBody.ClubEnd(character);
+                if (show && end && !endEffect)
+                {
+                    var template = Template(element);
+                    if (template)
+                    {
+                        float scale = character.GetRadius() * 2f * ChampionBody.ClubEndShare;
+                        endEffect = Instantiate(template, end.position, end.rotation);
+                        endEffect.transform.localScale = new Vector3(scale, scale, scale);
+                        endEffect.transform.SetParent(end, true);
+                        if (Creatures.Diagnostics) Plugin.Log.LogInfo($"[Champion] {NameOf(character)}'s {ElementNames[(int)element]} look on its club's end: size {scale:0.###}");
+                    }
+                }
+                else if ((!show || !end) && endEffect) Destroy(endEffect);
+            }
+
+            private void Mark(bool want)
+            {
+                if (!Minimap.instance) return;   // a dedicated server has no map
+                if (!want)
+                {
+                    if (pin != null) { Minimap.instance.RemovePin(pin); pin = null; }
+                    return;
+                }
+                if (pin != null) return;
+                // The champion's own name from its ZDO. Not GetHoverName: the first mark is made inside Character.Awake, before
+                // the creature's Tameable is awake, and its GetName threw (test-c37's log, a NullReferenceException).
+                string name = NameOf(character);
+                pin = Minimap.instance.AddPin(transform.position, Minimap.PinType.Boss, Localization.instance.Localize(string.IsNullOrEmpty(name) ? character.m_name : name), false, false);
+                var icon = TrophyIcon(character);
+                if (icon) pin.m_icon = icon;   // read when the map draws the marker; the boss icon if it has no trophy
+                if (Creatures.Diagnostics) Plugin.Log.LogInfo($"[Champion] {NameOf(character)}: map marker on ({(icon ? "trophy " + icon.name : "boss icon, no trophy")})");
             }
 
             private void OnDestroy()
             {
+                if (pin != null && Minimap.instance) Minimap.instance.RemovePin(pin);
+                pin = null;
                 if (effect) Destroy(effect);
+                if (endEffect) Destroy(endEffect);
                 ChampionBody.Undress(gameObject);
             }
+        }
+
+        // The creature's trophy picture (the first trophy in its drop list), or null.
+        private static Sprite TrophyIcon(Character c)
+        {
+            var drops = c.GetComponent<CharacterDrop>()?.m_drops;
+            if (drops == null) return null;
+            foreach (var d in drops)
+            {
+                var item = d?.m_prefab ? d.m_prefab.GetComponent<ItemDrop>() : null;
+                if (item && item.m_itemData.m_shared.m_itemType == ItemDrop.ItemData.ItemType.Trophy) return item.m_itemData.GetIcon();
+            }
+            return null;
         }
     }
 }

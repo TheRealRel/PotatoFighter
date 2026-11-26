@@ -27,6 +27,8 @@ namespace PotatoFighter
             private static bool Prepare() => Level2 != null && Level3 != null && Name != null;
 
             private static void Postfix(EnemyHud __instance)
+            { PostfixNow(__instance); }
+            private static void PostfixNow(EnemyHud __instance)
             {
                 if (!Creatures.On) return;
                 var huds = Huds(__instance);

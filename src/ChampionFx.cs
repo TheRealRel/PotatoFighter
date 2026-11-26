@@ -1,7 +1,10 @@
 // PotatoFighter - champions, round 2 (Valheim; the user's picks, 2026-11-09): the boss health bar, the roar and "NAME has
-// noticed you", enrage below 30% health (attacks come sooner) and a burst of
-// its element when it dies. Champions.Look (on every player's game) drives the roar and the enrage.
+// noticed you" and a burst of
+// its element when it dies. Champions.Look (on every player's game) drives the roar. (The enrage below 30% health
+// was removed, the user, 2026-11-20, after test-c25: "Let's just remove the frenzy". It couldn't be felt: these
+// creatures' MonsterAI.m_minAttackInterval is 0, and a Troll swaps between its two club swings while one rests.)
 using System.Collections.Generic;
+using System.Linq;
 using System.Reflection;
 using System.Reflection.Emit;
 using HarmonyLib;
@@ -61,6 +64,8 @@ namespace PotatoFighter
             private static readonly List<Character> wrong = new List<Character>();
 
             private static void Prefix(EnemyHud __instance)
+            { PrefixNow(__instance); }
+            private static void PrefixNow(EnemyHud __instance)
             {
                 if (!Creatures.On || HudAlerted == null) return;
                 var huds = Huds(__instance);
@@ -135,6 +140,8 @@ namespace PotatoFighter
         // "has noticed you" in the middle of the screen, a deeper, louder copy of its own alert sound, a small camera shake.
         // Only on your own screen; the game's own alert sound still plays where it always did.
         internal const float NoticeRange = 40f;
+        // The earlier warning, before it notices you: 3x the game's 30 m sight, shown again after 110 m away.
+        internal const float WarnRange = 90f, WarnReset = 110f;
         private static readonly Dictionary<GameObject, GameObject> sounds = new Dictionary<GameObject, GameObject>();
         private static GameObject holder;
 
@@ -165,6 +172,33 @@ namespace PotatoFighter
             if (Creatures.Diagnostics) Plugin.Log.LogInfo($"[Champion] {name} noticed you: {played} alert sound(s) played deeper");
         }
 
+        // The warning: its name and "and its warband are near" (test-c69: "band" until then; "is near" with no warband loaded) in the middle of the screen, its
+        // deeper alert sound from where it stands (far off, so quiet), no shake. Only on your own screen.
+        internal static void Warn(Character c, Champions.Element element)
+        {
+            if (Headless) return;
+            string name = Champions.NameOf(c);
+            if (name.Length == 0) return;
+            var id = Creatures.Zdo(c)?.m_uid ?? ZDOID.None;
+            bool band = Bands.On && Character.GetAllCharacters().Any(m => m && Bands.LeaderOf(m) == id);
+            MessageHud.instance?.ShowMessage(MessageHud.MessageType.Center,
+                $"<color=#{ColorUtility.ToHtmlStringRGB(Champions.Colors[(int)element])}>{name}</color> {(band ? "and its warband are near" : "is near")}");
+            ChampionRaven.Ask();   // test-c69: the first warning brings Hugin, once it's safe
+            var ai = c.GetBaseAI();
+            if (ai != null && ai.m_alertedEffects?.m_effectPrefabs != null)
+                foreach (var data in ai.m_alertedEffects.m_effectPrefabs)
+                {
+                    if (data == null || !data.m_enabled || !data.m_prefab || !data.m_prefab.GetComponentInChildren<ZSFX>(true)) continue;
+                    var template = SoundTemplate(data.m_prefab);
+                    if (!template) continue;
+                    var copy = Object.Instantiate(template, c.transform.position, Quaternion.identity);
+                    foreach (var sfx in copy.GetComponentsInChildren<ZSFX>()) sfx.SetPitchModifier(0.72f);
+                    Object.Destroy(copy, 12f);
+                }
+            var me = Player.m_localPlayer;
+            Plugin.Log.LogInfo($"[Champion] {name} warning: {(band ? "and its warband are near" : "is near")}{(me ? $" ({Vector3.Distance(me.transform.position, c.transform.position):0} m)" : "")}");
+        }
+
         // A local copy of an alert sound: no network parts (some effect prefabs are networked objects).
         private static GameObject SoundTemplate(GameObject prefab)
         {
@@ -181,25 +215,6 @@ namespace PotatoFighter
             foreach (var view in copy.GetComponentsInChildren<ZNetView>(true)) Object.DestroyImmediate(view);
             sounds[prefab] = copy;
             return copy;
-        }
-
-        // ------------------------------------------------------------------ enrage
-        // Below 30% health a champion attacks sooner: on its owner (where its AI runs), the gap the AI keeps between attacks
-        // and each weapon's wait before it's used again are cut to 60%. Nothing changes on screen (the user left the
-        // visible enrage out).
-        internal const float EnrageHealth = 0.3f, EnrageInterval = 0.6f;
-
-        internal static bool Enraged(Character c) => c && !c.IsDead() && c.GetHealthPercentage() < EnrageHealth;
-
-        [HarmonyPatch(typeof(Humanoid), nameof(Humanoid.StartAttack))]
-        internal static class EnragedAttack
-        {
-            private static void Postfix(Humanoid __instance, bool __result)
-            {
-                if (!__result || !Creatures.On || __instance.IsPlayer() || !Champions.Is(__instance) || !Enraged(__instance)) return;
-                var weapon = __instance.GetCurrentWeapon();
-                if (weapon != null) weapon.m_lastAttackTime -= weapon.m_shared.m_aiAttackInterval * (1f - EnrageInterval);
-            }
         }
 
         // ------------------------------------------------------------------ death: the burst
@@ -239,7 +254,7 @@ namespace PotatoFighter
         //   lightning fx_himminafl_aoe: Himminafl's spin, bolts after 0.5 s; carries its own sound. No ring of its own;
         //             the game uses it for an attack that reaches 3 m (its bolts land within 2.6 m): its own size at 3 m
         //   smoke     vfx_wraith_death: the Wraith's black smoke. A death puff: no ring and no reach in the game's files,
-        //             so it is shown at the game's own size at 3 m, and Measure (TEST ONLY) logs how far it spreads
+        //             so it is shown at the game's own size at 3 m
         //   spirit    vfx_ghost_death without its black smoke (so it doesn't look like smoke's): pale puff, sparks and
         //             light turned from the Ghost's teal to spirit's violet (a death puff: as smoke)
         //   poison    vfx_blob_attack: the Blob's poison cloud, 4 m in radius
@@ -273,6 +288,8 @@ namespace PotatoFighter
         // itself: TimedDestruction destroys a plain object when there is no ZNetView) and without its camera shake (the
         // burst shakes once itself).
         private static GameObject BurstTemplate(string name, BurstLook look)
+        { return BurstTemplateNow(name, look); }
+        private static GameObject BurstTemplateNow(string name, BurstLook look)
         {
             if (string.IsNullOrEmpty(name)) return null;
             if (burstTemplates.TryGetValue(name, out var made)) return made;
@@ -319,83 +336,11 @@ namespace PotatoFighter
             }
             string recoloured = look != null && look.rehue ? ", " + Champions.Rehue(copy, ChampionBody.HueOf(Champions.Element.Spirit)) : "";
             burstTemplates[name] = copy;
-            if (Creatures.Diagnostics && look != null) Plugin.Log.LogInfo($"[Champion] burst {name} measured at x{BurstReach(0f) / look.reach:0.00} (a 4 m burst): {Measure(copy, BurstReach(0f) / look.reach)}");
             if (Creatures.Diagnostics) Plugin.Log.LogInfo($"[Champion] burst part from the game's {name}: {copy.GetComponentsInChildren<ParticleSystem>(true).Length} particle systems, {copy.GetComponentsInChildren<Light>(true).Length} lights, {copy.GetComponentsInChildren<ZSFX>(true).Length} sounds, {left} parts left out, {pulses} repeats set to one{recoloured}");
             return copy;
         }
 
         internal static float BurstReach(float size) => Mathf.Max(4f, 2.3f + 2f * size);
-
-        // TEST ONLY: how far one of the game's bursts really spreads, so all six can be set to the same size from
-        // numbers instead of by eye. A hidden copy (nothing drawn, no light, no sound) is run through 6 s in steps of
-        // 0.1 s; every particle still visible (alpha 0.2 or more) counts at its distance from the centre along the
-        // ground plus half its size, weighted by its area. Logged: the distance that holds half, 80% and 95% of what
-        // is drawn over the whole run, the farthest, and the busiest moment.
-        private static string Measure(GameObject template, float k)
-        {
-            GameObject probe = null;
-            try
-            {
-                probe = Object.Instantiate(template, burstHolder.transform);
-                foreach (var c in probe.GetComponentsInChildren<ZSFX>(true)) Object.DestroyImmediate(c);
-                foreach (var c in probe.GetComponentsInChildren<AudioSource>(true)) Object.DestroyImmediate(c);
-                foreach (var c in probe.GetComponentsInChildren<TimedDestruction>(true)) Object.DestroyImmediate(c);
-                foreach (var c in probe.GetComponentsInChildren<LightFlicker>(true)) Object.DestroyImmediate(c);
-                foreach (var c in probe.GetComponentsInChildren<LightLod>(true)) Object.DestroyImmediate(c);
-                foreach (var c in probe.GetComponentsInChildren<Light>(true)) Object.DestroyImmediate(c);
-                foreach (var r in probe.GetComponentsInChildren<ParticleSystemRenderer>(true)) r.enabled = false;
-                Scale(probe, k);
-                probe.transform.SetParent(null, false);
-                var centre = new Vector3(0f, -2000f, 0f);
-                probe.transform.position = centre;
-                var systems = probe.GetComponentsInChildren<ParticleSystem>(false);
-                var samples = new List<KeyValuePair<float, float>>();
-                var buffer = new ParticleSystem.Particle[2048];
-                float total = 0f, farthest = 0f, busiest = 0f, busiestAt = 0f;
-                for (int step = 0; step < 60; step++)
-                {
-                    float weightNow = 0f;
-                    foreach (var ps in systems)
-                    {
-                        ps.Simulate(0.1f, false, step == 0, true);
-                        int n = ps.GetParticles(buffer);
-                        var main = ps.main;
-                        bool local = main.simulationSpace == ParticleSystemSimulationSpace.Local;
-                        float scale = main.scalingMode == ParticleSystemScalingMode.Shape ? 1f : main.scalingMode == ParticleSystemScalingMode.Local ? ps.transform.localScale.x : ps.transform.lossyScale.x;
-                        for (int i = 0; i < n; i++)
-                        {
-                            Color32 colour = buffer[i].GetCurrentColor(ps);
-                            if (colour.a < 51) continue;
-                            // a system that scales by its own transform only is drawn that way: not through its parents' scale
-                            var at = !local ? buffer[i].position : main.scalingMode == ParticleSystemScalingMode.Local
-                                ? ps.transform.position + ps.transform.rotation * Vector3.Scale(ps.transform.localScale, buffer[i].position)
-                                : ps.transform.TransformPoint(buffer[i].position);
-                            float size = buffer[i].GetCurrentSize(ps) * scale;
-                            float reach = new Vector2(at.x - centre.x, at.z - centre.z).magnitude + size * 0.5f;
-                            float weight = size * size * (colour.a / 255f);
-                            samples.Add(new KeyValuePair<float, float>(reach, weight));
-                            total += weight;
-                            weightNow += weight;
-                            if (reach > farthest) farthest = reach;
-                        }
-                    }
-                    if (weightNow > busiest) { busiest = weightNow; busiestAt = (step + 1) * 0.1f; }
-                }
-                if (samples.Count == 0 || total <= 0f) return $"nothing to measure ({systems.Length} particle systems)";
-                samples.Sort((x, y) => x.Key.CompareTo(y.Key));
-                float half = 0f, most = 0f, nearlyAll = 0f, run = 0f;
-                foreach (var sample in samples)
-                {
-                    run += sample.Value;
-                    if (half == 0f && run >= total * 0.5f) half = sample.Key;
-                    if (most == 0f && run >= total * 0.8f) most = sample.Key;
-                    if (nearlyAll == 0f && run >= total * 0.95f) { nearlyAll = sample.Key; break; }
-                }
-                return $"half of it within {half:0.0} m, 80% within {most:0.0} m, 95% within {nearlyAll:0.0} m, farthest {farthest:0.0} m, busiest at {busiestAt:0.0} s ({systems.Length} particle systems, {samples.Count} samples)";
-            }
-            catch (System.Exception e) { return "failed: " + e.Message; }
-            finally { if (probe) Object.Destroy(probe); }
-        }
 
         // The game's particle systems scale by their own transform (scaling mode Local in the game's files, or set to
         // it in BurstTemplate), so each is scaled, and each light's range.
@@ -459,24 +404,6 @@ namespace PotatoFighter
             burst.ground = pkg.ReadVector3();
         }
 
-        // TEST ONLY (pf_burst): a burst 8 m in front of you, the size of the Greydwarf champion's, that hurts nobody.
-        internal static string TestBurst(Champions.Element element)
-        {
-            var player = Player.m_localPlayer;
-            if (!player) return "no player";
-            var forward = player.transform.forward; forward.y = 0f;
-            var feet = player.transform.position + forward.normalized * 8f;
-            if (ZoneSystem.instance && ZoneSystem.instance.GetSolidHeight(feet, out float height)) feet.y = height;
-            var go = new GameObject("PotatoFighter_ChampionBurst");
-            go.transform.position = feet + Vector3.up * 1.1f;
-            var burst = go.AddComponent<Burst>();
-            burst.element = element;
-            burst.size = 0.866f;
-            burst.damage = 0f;
-            burst.ground = feet;
-            return $"{Champions.ElementNames[(int)element]} burst 8 m in front of you, reach {BurstReach(burst.size):0.#} m, in {BurstDelay} s (hurts nobody)";
-        }
-
         internal class Burst : MonoBehaviour
         {
             internal Champions.Element element;
@@ -523,6 +450,8 @@ namespace PotatoFighter
             }
 
             private void Update()
+            { UpdateNow(); }
+            private void UpdateNow()
             {
                 time += Time.deltaTime;
                 if (!blown)

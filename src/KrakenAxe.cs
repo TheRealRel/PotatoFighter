@@ -20,7 +20,7 @@ namespace PotatoFighter
         internal const string ProjectileName = "potato_kraken_axe_projectile";
         internal const string IceBurstName = "potato_kraken_iceburst";
         private const string IceBurstEffect = "fx_DvergerMage_Ice_hit"; // a single, sharp ice impact with a flash of light
-        private const float IceBurstFrost = 90f, IceBurstFrostPerLevel = 10f, IceBurstReach = 1.8f;
+        private const float IceBurstFrost = 55f, IceBurstFrostPerLevel = 6f, IceBurstReach = 1.8f;   // Mountains tier (was 90, +10)
         private const float IceBurstRadius = 2.9f;  // at "Explosion size" 100
         private const float IceLookRadius = 2.5f;   // the reach the ice effect's own size matches; it's scaled from there
         private const string Model = "kraken_axe";
@@ -48,7 +48,7 @@ namespace PotatoFighter
             loc.AddTranslation("English", new Dictionary<string, string>
             {
                 { "item_potato_kraken_axe", "Kraken Axe" },
-                { "item_potato_kraken_axe_description", "Cold as the deep and never far from its owner's hand. Throw it with the middle mouse button and call it back the same way once your hand is empty. Shift and middle mouse chops." },
+                { "item_potato_kraken_axe_description", "Hauled up cold from the deep, it bites with frost. Throw it as far as you like; it always comes home to your hand." },
             });
             PrefabManager.OnVanillaPrefabsAvailable += Create;
         }
@@ -64,23 +64,26 @@ namespace PotatoFighter
                 {
                     Name = "$item_potato_kraken_axe",
                     Description = "$item_potato_kraken_axe_description",
-                    CraftingStation = CraftingStations.BlackForge,
-                    MinStationLevel = 3,                     // Ashlands, like the Berserkir Axes
+                    CraftingStation = CraftingStations.Forge,
+                    MinStationLevel = 3,                     // the game's silver weapons (Mountains); Ashlands' Black Forge until 1.2.0
                 };
-                config.AddRequirement(new RequirementConfig("FlametalNew", 16, 6));
-                config.AddRequirement(new RequirementConfig("Silver", 10, 4));
+                // As Skadi's Reaper and Thrym's Pair: Mountains materials for the craft and every level; far-north Gold and
+                // Frostwood from level 3; the Mountains battle idol at the craft (the user, 2026-11-20).
+                config.AddRequirement(new RequirementConfig("Silver", 20, 8));
                 config.AddRequirement(new RequirementConfig("FreezeGland", 6, 3));
                 config.AddRequirement(new RequirementConfig("SerpentScale", 4, 0));
+                LevelRequirements.FromLevel(PrefabName, "Gold", 3, 5);
+                LevelRequirements.FromLevel(PrefabName, "Frostwood", 3, 10);
+                LevelRequirements.AddIdol(PrefabName, "Upgrader3Weapon", "MaceSilver");   // the amounts of Frostner's recipe
                 var item = new CustomItem(PrefabName, "AxeIron", config);
                 var projectile = MakeProjectile();
                 iceBurst = MakeIceBurst();
                 Setup(item.ItemPrefab, projectile);
                 ItemManager.Instance.AddItem(item);
-                Plugin.OwnWeapons.Add(PrefabName);
+                Returning.Register(new Returning { Prefab = PrefabName, MaxFlightSeconds = MaxFlightSeconds, SpinPerSecond = SpinPerSecond, Model = SpinningModel });
                 EpicLootThrowable.ThrowingWeapons.Add("$item_potato_kraken_axe");
                 EpicLootThrowable.NoThrowableRoll.Exclude();
                 Glow.Watch();
-                ItemManager.OnItemsRegistered += AddUpgradeIdol;
             }
             catch (System.Exception e) { Plugin.Log.LogError($"The Kraken Axe couldn't be made: {e}"); }
         }
@@ -110,14 +113,16 @@ namespace PotatoFighter
             if (material && material.HasProperty("_EmissionColor")) material.SetColor("_EmissionColor", FrostColor * GlowStrength * factor);
         }
 
-        // The item: the iron axe's prefab with our model, Ashlands-tier numbers and two middle-mouse attacks.
+        // The item: the iron axe's prefab with our model, Mountains-tier numbers and two middle-mouse attacks.
         private static void Setup(GameObject prefab, GameObject projectile)
         {
             var shared = prefab.GetComponent<ItemDrop>().m_itemData.m_shared;
-            shared.m_damages = new HitData.DamageTypes { m_slash = 100f, m_chop = 80f, m_frost = 40f, m_spirit = 20f };
-            shared.m_damagesPerLevel = new HitData.DamageTypes { m_slash = 6f, m_chop = 4f, m_frost = 4f, m_spirit = 2f };
-            shared.m_maxDurability = 300f; shared.m_durabilityPerLevel = 50f;
-            shared.m_blockPower = 57f; shared.m_attackForce = 60f; shared.m_toolTier = 4; shared.m_maxQuality = 4;
+            // Mountains tier since 1.2.0 (Ashlands before: slash 100, chop 80, frost 40, spirit 20; durability 300; block 57;
+            // tool tier 4). Thrym's Pair's axe hit (slash 70, frost 25), the Blackmetal axe's chop 60; Frostner's durability and block.
+            shared.m_damages = new HitData.DamageTypes { m_slash = 70f, m_chop = 60f, m_frost = 25f, m_spirit = 10f };
+            shared.m_damagesPerLevel = new HitData.DamageTypes { m_slash = 5f, m_chop = 4f, m_frost = 3f, m_spirit = 1f };
+            shared.m_maxDurability = 200f; shared.m_durabilityPerLevel = 50f;
+            shared.m_blockPower = 30f; shared.m_attackForce = 60f; shared.m_toolTier = 3; shared.m_maxQuality = 4;
             shared.m_attack.m_attackStamina = 16f;
             SetIcon(shared);
             axeSpecial = shared.m_secondaryAttack.Clone();
@@ -192,35 +197,6 @@ namespace PotatoFighter
             AddFrostLight(projectile.m_visual.transform);
             PrefabManager.Instance.AddPrefab(go);
             return go;
-        }
-
-        // The game's own recipes list an upgrade idol that only its upgrade station asks for (forges and workbenches skip it),
-        // and Reforged Potential reads the same idol for the item's tier. An Ashlands weapon takes the tier 6 weapon idol
-        // (the Flametal battle idol), Upgrader6Weapon; the amounts and the upgrade cap come from the Berserkir Axes. Runs each time
-        // the item database is built, after every mod's items are in.
-        private static void AddUpgradeIdol()
-        {
-            try
-            {
-                var db = ObjectDB.instance;
-                if (!db) return;
-                var ours = db.m_recipes.Find(r => r && r.m_item && r.m_item.name == PrefabName);
-                if (!ours || System.Array.Exists(ours.m_resources, r => r.m_upgraderResource)) return;
-                var idol = db.GetItemPrefab("Upgrader6Weapon")?.GetComponent<ItemDrop>();
-                if (!idol) { Plugin.Log.LogInfo("No upgrade idols in this game: the Kraken Axe upgrades at the forge only."); return; }
-                var reference = db.m_recipes.Find(r => r && r.m_item && r.m_item.name == "AxeBerzerkr");
-                var like = reference ? System.Array.Find(reference.m_resources, r => r.m_upgraderResource) : null;
-                var list = new List<Piece.Requirement>(ours.m_resources)
-                {
-                    new Piece.Requirement { m_resItem = idol, m_amount = like?.m_amount ?? 1, m_amountPerLevel = like?.m_amountPerLevel ?? 0, m_recover = like?.m_recover ?? false, m_upgraderResource = true }
-                };
-                ours.m_resources = list.ToArray();
-                var item = db.GetItemPrefab(PrefabName)?.GetComponent<ItemDrop>();
-                int cap = reference ? reference.m_item.m_itemData.m_shared.m_maxQuality : 0;
-                if (item && cap > item.m_itemData.m_shared.m_maxQuality) item.m_itemData.m_shared.m_maxQuality = cap;
-                Plugin.Log.LogInfo($"Kraken Axe: upgrade idol Upgrader6Weapon x{like?.m_amount ?? 1} (+{like?.m_amountPerLevel ?? 0} a level, {(like != null ? "as the Berserkir Axes" : "no Berserkir Axes recipe to copy")}), upgrade cap {item?.m_itemData.m_shared.m_maxQuality}.");
-            }
-            catch (System.Exception e) { Plugin.Log.LogWarning($"The Kraken Axe's upgrade idol couldn't be added: {e.Message}"); }
         }
 
         // The chop's ice explosion: one hit of frost damage (its slow comes with the frost) to enemies within reach, and one
@@ -337,6 +313,24 @@ namespace PotatoFighter
             }
         }
 
+        // test-c62: the throw clip sets the speed itself (Speed events: 1 at 0 s, 1.5 at 0.499 s, 1 at 0.797 s), and each event
+        // overwrote ThrowAnimation's one-time 1.49 (test-c61 measured the release 0.660 s in, as with no speed-up at all). Each
+        // of the clip's own speeds is scaled instead, so the whole throw plays ThrowAnimSpeed faster.
+        [HarmonyPatch(typeof(CharacterAnimEvent), nameof(CharacterAnimEvent.Speed))]
+        private static class ThrowClipSpeed
+        {
+            private static readonly AccessTools.FieldRef<CharacterAnimEvent, Character> Owner = AccessTools.FieldRefAccess<CharacterAnimEvent, Character>("m_character");
+            private static readonly AccessTools.FieldRef<Humanoid, Attack> Current = AccessTools.FieldRefAccess<Humanoid, Attack>("m_currentAttack");
+
+            private static void Prefix(CharacterAnimEvent __instance, ref float speedScale)
+            {
+                if (throwAttack == null || !(Owner(__instance) is Player player) || player != Player.m_localPlayer) return;
+                var attack = Current(player);
+                if (attack == null || attack.IsDone() || !Is(attack.GetWeapon()) || attack.m_attackAnimation != throwAttack.m_attackAnimation) return;
+                speedScale *= ThrowAnimSpeed;
+            }
+        }
+
         // The chop gets cheaper with Axes skill than other attacks: half price at 100 instead of the game's two thirds. The
         // game's own saving (a third, times the skill factor) is already in the result, so it's swapped for ours, and any
         // other mod's changes to the cost are kept.
@@ -377,6 +371,10 @@ namespace PotatoFighter
                 var t = owner.transform;
                 ApplyIceRadius();
                 var go = Object.Instantiate(iceBurst, t.position + t.forward * IceBurstReach + Vector3.up * 0.2f, t.rotation);
+                // rc4: the axe's level factor (LevelDamage) on this copy, before Setup works its damage out from the axe's level.
+                var aoe = go.GetComponent<Aoe>();
+                float factor = LevelDamage.Factor(weapon, weapon.m_quality);
+                if (aoe && factor != 1f) { aoe.m_damage.Modify(factor); aoe.m_damagePerLevel.Modify(factor); }
                 go.GetComponent<IProjectile>()?.Setup(owner, Vector3.zero, -1f, null, weapon, null);
                 if (Plugin.TestBuild) Plugin.Log.LogInfo($"[Ice] burst at the chop ({Time.frameCount}), {IceBurstRadius * Plugin.ExplosionSize.Value / 100f:0.0} m");
             }
@@ -423,10 +421,14 @@ namespace PotatoFighter
             Apply();
         }
 
+        // Other glowing weapons (Rage of Hanaq) follow the same settings.
+        internal static event System.Action<float> Changed;
+
         internal static void Apply()
         {
             float f = Factor;
             KrakenAxe.ApplyGlow(f);
+            Changed?.Invoke(f);
             foreach (var lamp in lamps) if (lamp) lamp.Set(f);
         }
 

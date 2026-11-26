@@ -15,7 +15,7 @@ namespace PotatoFighter
     internal static class Creatures
     {
         internal const string SlsId = "MidnightsFX.StarLevelSystem", CllcId = "org.bepinex.plugins.creaturelevelcontrol";
-        internal const bool Diagnostics = true;   // test builds: one log line per roll, re-roll and split, and pf_odds
+        internal const bool Diagnostics = false;   // test builds: one log line per roll, re-roll and split
 
         // ZDO keys: the modifier (0 none), "rolled" so a creature is never rolled twice, and the roll's version (1.1.0's
         // rolls have none; each wild one gets one new roll with today's odds when it loads).
@@ -39,18 +39,7 @@ namespace PotatoFighter
 
         internal static ZDO Zdo(Character c) => c ? View(c)?.GetZDO() : null;
 
-        // A creature made on purpose (pf_champion) skips the roll.
-        internal static void MarkRolled(Character c)
-        {
-            var zdo = Zdo(c);
-            if (zdo == null) return;
-            zdo.Set(RolledKey, true);
-            zdo.Set(VersionKey, RollVersion);
-        }
         internal static Modifier Get(Character c) => (Modifier)(Zdo(c)?.GetInt(ModKey) ?? 0);
-        // For pf_odds: "new" (rolled with today's odds), "1.1.0" (waiting for its one re-roll) or "game" (never rolled).
-        internal static string RollOf(Character c) =>
-            Zdo(c)?.GetInt(VersionKey) >= RollVersion ? "new" : Zdo(c)?.GetBool(RolledKey) == true ? "1.1.0" : "game";
 
         // ------------------------------------------------------------------ rolls
         // Character.Awake reads the saved level; spawners set theirs right after Instantiate. Look a frame later.
@@ -156,14 +145,9 @@ namespace PotatoFighter
 
         private static bool Beaten(string key) => key.Length > 0 && ZoneSystem.instance && ZoneSystem.instance.GetGlobalKey(key);
 
-        // TEST ONLY: pf_progress sets this for the session (-1: the world's own keys), so the odds of cleared biomes can be
-        // tried in a world where no boss is beaten, without changing the world.
-        internal static int ProgressOverride = -1;
-
         // How many biomes' bosses are beaten, counted to the furthest one (Meadows 1 after Eikthyr ... 7 after Fader).
         internal static int Progress()
         {
-            if (Diagnostics && ProgressOverride >= 0) return ProgressOverride;
             for (int i = BiomeBoss.Length - 1; i >= 0; i--)
                 if (Beaten(BiomeBoss[i])) return i + 1;
             return 0;
@@ -395,6 +379,8 @@ namespace PotatoFighter
             private float nextSecond;
 
             private void Update()
+            { UpdateNow(); }
+            private void UpdateNow()
             {
                 if (!On) return;
                 if (waiting.Count > 0) CheckWaiting();
@@ -405,6 +391,7 @@ namespace PotatoFighter
                     if (!c || c.IsPlayer()) continue;
                     Apply(c);   // also undoes a speed when the owner's re-roll took a modifier away
                     Champions.Attach(c);
+                    Bands.Tick(c);   // a champion's band: following, alert, flee, break-up (on the owner)
                     var modifier = Get(c);
                     if (modifier == Modifier.None) continue;
                     // Regenerating: 1% of its health a second (at least 1), on the owner.

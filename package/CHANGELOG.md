@@ -1,5 +1,15 @@
 # Changelog
 
+## 1.2.0
+- **Stars follow your progress:** a biome's odds now depend on how many bosses it's behind the furthest one beaten, so the lands you've conquered get more stars and the one you're working on stays close to the game's. Each star past two adds +50% health and +25% damage, less than the game's. Creatures rolled by 1.1.0 get one new roll.
+- **Modifiers from two stars:** a fifth of two-star creatures, 10% more each star. Armored takes 35% less damage (was half), and Splitting happens only once.
+- **Champions:** about one Greydwarf or Troll in a hundred spawns as a named champion with a body of its own, one of six elements, a boss health bar, a warning when it's near, a map marker, a burst of its element when it dies, and a warband of two to four monsters.
+- **Rage of Hanaq:** a fire spear from the Swamp. Throw it and call it back, or hold Shift and middle mouse for a jet of flame.
+- **Thrym's Pair:** a frost axe and a warhammer, one for each hand. Both throw, and both fly back by themselves.
+- **The Kraken Axe moves to the Mountains,** with later upgrades from the Deep North, and its numbers come down to match. Its throw is quicker: the faster arm it was meant to have never took effect before.
+- **Upgrades that need a later biome's materials** bring the weapon up to that biome's damage: Rage of Hanaq's last level fights like an Ashlands spear, and the last two levels of the Kraken Axe and Thrym's Pair like Deep North weapons.
+- **The page** is reordered (creatures, fixes, weapons) and no longer lists weapon stats.
+
 ## 1.1.0
 - **Creature levels:** creatures spawn with up to 5 stars, more in later biomes, and some with a modifier (Armored, Quick, Fierce, Regenerating, Splitting) shown by the colour of their name. Their young can inherit it. Wild creatures above the star limit get a new roll, so worlds coming from StarLevelSystem settle down. Stays off while StarLevelSystem or Creature Level and Loot Control is installed.
 - **Gentler loot from starred creatures:** half again per star instead of the game's doubling.

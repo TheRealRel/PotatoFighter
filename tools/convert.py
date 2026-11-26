@@ -1,6 +1,7 @@
 # Turns a .glb (e.g. from Meshy) into a PotatoFarmer piece's assets: <name>.mesh and three textures in the layout
 # Valheim's piece shader (Custom/Piece) expects.
 #   python3 -I convert.py model.glb assets_dir name [length_m] [pixels_per_m] [metal=H,S,V] [wood=H,S,V] [px=N]
+# size=up scales the vertical (Y) length to length_m, for upright weapons (spears, polearms); default: the X width.
 # metal= / wood= recolor the metal parts (from the metal map) or the wood (everything else except bright straw-yellow):
 # H = hue in degrees, S = saturation (0-1), V = brightness multiplier. Black metal: metal=0,0.03,0.55
 # The Potato look: textures sized to about 50 pixels per metre of surface (Valheim's forge is ~50, the reinforced
@@ -63,7 +64,8 @@ lo, hi = pos.min(0), pos.max(0)
 if (hi - lo)[2] > (hi - lo)[0]:
     pos = pos[:, [2, 1, 0]]; nrm = nrm[:, [2, 1, 0]]; idx = idx[:, ::-1]
     lo, hi = pos.min(0), pos.max(0)
-scale = length / (hi - lo)[0]
+# size=up: an upright model (a spear or polearm, its length along Y) is scaled by its height instead of its X width.
+scale = length / ((hi - lo)[1] if options.get("size") == "up" else (hi - lo)[0])
 pos = (pos - [(lo[0] + hi[0]) / 2, lo[1], (lo[2] + hi[2]) / 2]) * scale
 nrm /= np.linalg.norm(nrm, axis=1, keepdims=True).clip(1e-9)
 

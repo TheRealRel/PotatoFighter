@@ -1,61 +1,41 @@
-Combat changes for Valheim. Creatures spawn with more stars the further you travel, up to five, and some with a modifier you can read from their coloured name: Armored, Quick, Fierce, Regenerating or Splitting. Their young can inherit it. Weapon switches no longer slow you to a walk, a loaded crossbow stays loaded, and blocking cancels an attack mid-swing. PotatoFighter also contains custom weapons and mechanics, starting with the Kraken Axe, a frost axe you throw and call back to your hand. A few fixes for bows round it out.
+Combat changes for Valheim. Creatures spawn with more stars in the lands you've already conquered, up to five, and some carry a modifier you can read from their coloured name. Now and then a champion turns up: a named Greydwarf or Troll with a body of its own, an element and a warband of monsters at its back. Weapon switches no longer slow you to a walk, a loaded crossbow stays loaded, blocking cancels an attack mid-swing, and a few bow fixes round it out. At the bottom are PotatoFighter's own weapons: the Kraken Axe, Rage of Hanaq and Thrym's Pair.
 
 ![](https://raw.githubusercontent.com/TheRealRel/PotatoFighter/main/docs/images/icon-stars.png)
 
-**Creatures get more stars the further you travel.** A fresh spawn can get extra stars on top of the game's own, up to five: more often in later biomes, and a little more often once that biome's boss is beaten. Creatures the game never gives stars (Lox, Deathsquitos, Serpents, Drakes and Wraiths) get them less often. Tamed animals, bosses, bounty targets and creatures already in your world keep their level. Wild creatures above the server's star limit get one new roll when they load, so a world coming from another level mod settles down by itself.
+**Creatures get more stars in the lands you've already conquered.** A fresh spawn can get extra stars on top of the game's own. Where you're still working, the biome whose boss isn't beaten yet, the odds stay close to the game's. Each biome further behind your furthest boss gets more. Progress is the world's own boss kills, so everyone on a server shares it.
 
 | Biome | Chance of a star | Each further star | Most stars |
 |---|---|---|---|
-| Meadows | 15% | 30% | 2 |
-| Black Forest | 27% | 38% | 3 |
-| Swamp and the ocean | 38% | 45% | 4 |
-| Mountain | 48% | 53% | 5 |
-| Plains | 60% | 60% | 5 |
-| Mistlands and later | 68% | 68% | 5 |
+| The one you're working on, or not reached yet | 12% | 25% | 2 |
+| One boss behind | 22% | 30% | 3 |
+| Two bosses behind | 32% | 35% | 4 |
+| Three or more bosses behind | 40% | 40% | 5 |
 
-The game already gives a starred creature more health (+100% a star) and harder hits (+50% a star). Loot grows more gently than the game's doubling: half again per star, so a 2-star creature drops about twice the normal amount instead of four times.
+Lox, Deathsquitos, Serpents, Drakes and Wraiths, which the game never gives stars, only start getting them two bosses behind. Tamed animals, bosses and Epic Loot bounty targets keep their level. Creatures already in your world keep theirs too, except wild ones above the server's star limit and ones rolled by PotatoFighter 1.1.0, which get one new roll when they load.
 
-**Some come with a modifier,** shown by the colour of their name. A creature with one star has one 35% of the time, and 10% more for every further star.
+The first two stars work as in the game: +100% health and +50% damage each. Each star past two adds +50% health and +25% damage, so a five-star creature has four and a half times the health, not six. Past two stars a creature also grows a little bigger with each one. Loot grows more gently than the game's doubling: half again per star, so a two-star creature drops about twice the normal amount instead of four times.
+
+**From two stars, some come with a modifier,** shown by the colour of their name: a fifth of two-star creatures, and 10% more for every further star.
 
 | Modifier | Name colour | What it does |
 |---|---|---|
-| Armored | Blue | Takes half damage and moves a quarter slower. Never on very big creatures or bosses. |
+| Armored | Blue | Takes 35% less damage and moves a quarter slower. Never on very big creatures like Lox or Serpents. |
 | Quick | Magenta | Moves about a third faster. |
 | Fierce | Red | Hits 30% harder. |
 | Regenerating | Green | Heals 1% of its health every second. |
-| Splitting | Cyan | On death, splits into two with half its stars. |
+| Splitting | Cyan | On death, splits into two with half its stars. The two don't split again. |
 
 **Their young can inherit it.** A newborn gets its parent's stars, as in the game, and keeps its modifier half the time. A youngster always keeps its own when it grows up. Eggs pass on stars only.
 
 Creature levels stay off by themselves while StarLevelSystem or Creature Level and Loot Control is installed.
 
-![](https://raw.githubusercontent.com/TheRealRel/PotatoFighter/main/docs/images/icon-axe-front.png) ![](https://raw.githubusercontent.com/TheRealRel/PotatoFighter/main/docs/images/icon-axe-turned.png) ![](https://raw.githubusercontent.com/TheRealRel/PotatoFighter/main/docs/images/icon-axe-back.png)
+**Now and then a champion turns up.** About one fresh Greydwarf or Troll in a hundred is a champion, never two within 250 metres of each other. It has a body of its own, a quarter bigger than its kind, with cracks and eyes glowing in the colour of its element, and a Norse name and title over its head. It has three to five stars and a modifier.
 
-**The Kraken Axe is a one-handed frost axe that always comes back.** It swings with the game's own axe attacks and fells trees. Middle mouse throws it in a straight, spinning line, and it hits whatever it meets. With your hand empty, press middle mouse again and it turns in the air, or lifts off the ground, and flies back to your hand, hitting enemies on the way. If it flies about 55 metres without hitting anything, it turns round by itself.
+**Each champion carries one of six elements:** fire, frost, lightning, smoke, spirit or poison. It wears its element, puts it into 30% of every hit, and resists it. Fire and frost champions are weak to each other.
 
-![Throwing the Kraken Axe out over the sea and catching it on the way back](https://raw.githubusercontent.com/TheRealRel/PotatoFighter/main/docs/images/catch.gif)
+**You'll know when one is near.** Within 90 metres of one that hasn't seen you yet, its name comes up in the middle of the screen with its call. When it notices you it roars, the screen shakes a little, and a boss health bar with its stars appears at the top of the screen. While it's near, the map marks it with its trophy. When it dies, its element bursts around the body a moment later, about four metres out, so step back. It always drops exactly one trophy.
 
-![Fighting Greydwarves with the Kraken Axe](https://raw.githubusercontent.com/TheRealRel/PotatoFighter/main/docs/images/fight.gif)
-
-**Shift and middle mouse is the overhead chop.** Where it lands, the ice bursts: one blast of frost reaching about three metres around it, which slows what it hits. The chop is cheaper than usual as your Axes skill grows, down to half its stamina at 100.
-
-![The ice burst from the overhead chop](https://raw.githubusercontent.com/TheRealRel/PotatoFighter/main/docs/images/ice-burst.gif) ![The ice burst on two Greydwarves](https://raw.githubusercontent.com/TheRealRel/PotatoFighter/main/docs/images/ice-greydwarves.gif)
-
-The frost in its grooves glows softly. With Potato Tweaks installed, the glow follows its "Upgrade glow" settings, like the game's other upgraded weapons.
-
-| | Level 1 | Each level up |
-|---|---|---|
-| Slash | 100 | +6 |
-| Chop | 80 | +4 |
-| Frost | 40 | +4 |
-| Spirit | 20 | +2 |
-| Ice explosion (frost) | 90 | +10 |
-| Durability | 300 | +50 |
-| Block | 57 | |
-
-An Ashlands weapon, made at the Black Forge (level 3) from 16 flametal, 10 silver, 6 freeze glands and 4 serpent scales. Each upgrade costs 6 flametal, 4 silver and 3 freeze glands. It can be enchanted with Epic Loot, and an enchanted axe stays enchanted through every throw. Epic Loot's Throwable enchantment isn't offered for it, since the axe already throws. Reforged Potential treats it as an Ashlands weapon, upgraded further with the Flametal Battle Idol.
-
-**Calling it back.** The call costs a little stamina: 15 at Axes 0, less as the skill grows, nothing at 100. A Kraken Axe lying on the ground has a beam of light over it and a pin on your map until it's back in your hand, and it's remembered through a relog. It only answers when it's nearby, in the part of the world that's loaded around you.
+**A champion never travels alone.** It spawns with a warband of two to four monsters from its biome, who follow it and fight beside it. Kill the champion and they run from you for fifteen seconds, then go back to being ordinary monsters. Get away from it for five minutes and the warband breaks up by itself. Champions and their warbands come into bases like any monster.
 
 ![](https://raw.githubusercontent.com/TheRealRel/PotatoFighter/main/docs/images/icon-shield.png)
 
@@ -71,6 +51,40 @@ An Ashlands weapon, made at the Black Forge (level 3) from 16 flametal, 10 silve
 
 If you had Potato Tweaks before, PotatoFighter takes over your attack cancel and bow choices from its settings the first time it starts.
 
+![](https://raw.githubusercontent.com/TheRealRel/PotatoFighter/main/docs/images/icon-axe-front.png) ![](https://raw.githubusercontent.com/TheRealRel/PotatoFighter/main/docs/images/icon-axe-turned.png) ![](https://raw.githubusercontent.com/TheRealRel/PotatoFighter/main/docs/images/icon-axe-back.png)
+
+**The Kraken Axe is a one-handed frost axe that always comes back.** It swings with the game's own axe attacks and fells trees. Middle mouse throws it in a straight, spinning line, and it hits whatever it meets. With your hand empty, press middle mouse again and it turns in the air, or lifts off the ground, and flies back to your hand, hitting enemies on the way. If it flies about 55 metres without hitting anything, it turns round by itself.
+
+![Throwing the Kraken Axe out over the sea and catching it on the way back](https://raw.githubusercontent.com/TheRealRel/PotatoFighter/main/docs/images/catch.gif)
+
+**Shift and middle mouse is the overhead chop.** Where it lands, the ice bursts: one blast of frost about three metres around, which slows what it hits. The chop costs less stamina as your Axes skill grows.
+
+![The ice burst from the overhead chop](https://raw.githubusercontent.com/TheRealRel/PotatoFighter/main/docs/images/ice-burst.gif)
+
+It's made from Mountains materials, and its later upgrades need materials from the Deep North. The frost in its grooves glows softly; with Potato Tweaks installed, the glow follows its "Upgrade glow" settings. An Epic Loot enchantment stays on it through every throw, and Epic Loot's Throwable isn't offered for it, since it already throws.
+
+![](https://raw.githubusercontent.com/TheRealRel/PotatoFighter/main/docs/images/icon-hanaq-front.png) ![](https://raw.githubusercontent.com/TheRealRel/PotatoFighter/main/docs/images/icon-hanaq-turned.png) ![](https://raw.githubusercontent.com/TheRealRel/PotatoFighter/main/docs/images/icon-hanaq-back.png)
+
+**Rage of Hanaq is a spear of black stone with fire still burning in its cracks.** It pokes with the game's own spear attacks. Middle mouse throws it point first, and once your hand is empty, middle mouse calls it back, as with the Kraken Axe.
+
+**Hold Shift and middle mouse and it breathes fire.** A straight jet of flame runs from its tip toward where you aim, about 8 metres out and further once it's upgraded, burning whatever it touches. The jet runs on eitr, not stamina: a little to start and a little more each second, less as your Spears skill grows.
+
+![Rage of Hanaq in the swamp at dusk](https://raw.githubusercontent.com/TheRealRel/PotatoFighter/main/docs/images/rage-of-hanaq.jpg)
+
+It's made from Swamp materials, and its last upgrade needs materials from the Ashlands.
+
+![](https://raw.githubusercontent.com/TheRealRel/PotatoFighter/main/docs/images/icon-thrym-front.png) ![](https://raw.githubusercontent.com/TheRealRel/PotatoFighter/main/docs/images/icon-thrym-turned.png) ![](https://raw.githubusercontent.com/TheRealRel/PotatoFighter/main/docs/images/icon-thrym-back.png)
+
+**Thrym's Pair is a frost axe and a warhammer, one for each hand.** They fight with the game's own dual-axe stance and its four-swing chain. The axe cuts and trains Axes, the hammer crushes and trains Clubs, and both bite with frost, with a cold mist hanging around their heads.
+
+**Both of them throw, and both come back by themselves.** Middle mouse throws the axe, Shift and middle mouse the hammer. Each flies straight back to its hand the moment it hits something or its flight runs out, so there's nothing to call. You can throw one while the other is still out. Alt and middle mouse is a leap that strikes with both.
+
+![Thrym's Pair in the snow](https://raw.githubusercontent.com/TheRealRel/PotatoFighter/main/docs/images/thryms-pair.jpg)
+
+It's made from Mountains materials, and its later upgrades need materials from the Deep North. Put away, the two hang at your hips.
+
+**Calling a weapon back** costs a little stamina: 15 at skill 0 in the weapon's own skill, less as the skill grows, nothing at 100. A Kraken Axe or Rage of Hanaq lying on the ground has a beam of light over it and a pin on your map until it's back in your hand, and it's remembered through a relog. It only answers when it's nearby, in the part of the world that's loaded around you.
+
 ## Settings
 
 Under PotatoFighter in Configuration Manager, in three sections. The ones marked server are set by the server and sent to every player.
@@ -78,7 +92,7 @@ Under PotatoFighter in Configuration Manager, in three sections. The ones marked
 | Setting | Default | What it does |
 |---|---|---|
 | **1 - Weapons** | | |
-| Weapon recall (server) | On | Middle mouse calls a thrown Kraken Axe back while the hand it was thrown from is empty. |
+| Weapon recall (server) | On | Middle mouse calls a thrown Kraken Axe or Rage of Hanaq back while the hand it was thrown from is empty. |
 | Recall uses stamina (server) | On | The call costs stamina: 15 at skill 0 in the weapon's own skill, less with skill, nothing at 100. Off: free. |
 | Recall map pin | On | A thrown weapon has a pin on the map until it's back in your hands. |
 | Light beam | On | A beam of light over a thrown weapon lying on the ground. |
@@ -95,12 +109,18 @@ Under PotatoFighter in Configuration Manager, in three sections. The ones marked
 | **3 - Creatures** | | |
 | Creature levels (server) | On | Extra stars and modifiers on fresh spawns, as above. |
 | Creature max stars (server) | 5 | Most stars a creature can spawn with (2-10). |
-| Creature star chance (server) | 100 | How likely the first extra star is, in percent of the table's chance (0: only the game's own stars). |
-| Creature modifier chance (server) | 100 | How likely a starred creature gets a modifier, in percent of the normal chance (0: none). |
+| Creature star chance (server) | 100 | How likely the first extra star is, in percent of the table's chance (0-300; 0: only the game's own stars). |
+| Creature modifier chance (server) | 100 | How likely a creature with two or more stars gets a modifier, in percent of the normal chance (0-300; 0: none). |
 | Offspring modifier chance (server) | 50 | Chance in percent that a newborn keeps its parent's modifier. |
+| Champions (server) | On | Champions, as above. Needs Creature levels. |
+| Champion chance (server) | 100 | How often a Greydwarf or Troll spawns as a champion, in percent of the normal chance (0-500; 0: no champions). |
+| Champion effects | On | Champions' flames, frost, sparks and smoke on your screen. Off saves a little frame time; they still fight with their element. |
+| Champion warbands (server) | On | A champion spawns with a warband of monsters from its biome. |
+| Champion warband smallest (server) | 2 | The fewest monsters in a warband, not counting the champion (0-8). |
+| Champion warband largest (server) | 4 | The most monsters in a warband, not counting the champion (0-8). |
 
 Bug reports go to [GitHub Issues](https://github.com/TheRealRel/PotatoFighter/issues), where the source lives too. Questions are welcome on Discord: [relanebeis](https://discord.com/users/373574370267889674).
 
 Every player and the server need PotatoFighter, along with [BepInExPack Valheim](https://thunderstore.io/c/valheim/p/denikson/BepInExPack_Valheim/) and [Jötunn](https://thunderstore.io/c/valheim/p/ValheimModding/Jotunn/). Attack cancel and the bow fix are adapted from EpicLoot Progression Fix (MIT).
 
-The code is under the MIT License. The Kraken Axe's model and textures, the icon, page icons and screenshots are © TheRealRel under [CC BY-NC 4.0](https://creativecommons.org/licenses/by-nc/4.0/): free to share and adapt with credit, but not for commercial use. See LICENSE for the details.
+The code is under the MIT License. The models and textures of the Kraken Axe, Rage of Hanaq, Thrym's Pair and the champions, the icon, page icons and screenshots are © TheRealRel under [CC BY-NC 4.0](https://creativecommons.org/licenses/by-nc/4.0/): free to share and adapt with credit, but not for commercial use. See LICENSE for the details.

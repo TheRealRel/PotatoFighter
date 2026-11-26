@@ -2,7 +2,7 @@
     "name": "PotatoFighter",
     "version_number": "1.2.0",
     "website_url": "https://github.com/TheRealRel/PotatoFighter",
-    "description": "Combat changes: creatures with up to 5 stars and modifiers their young inherit, weapon switches that don't slow you, crossbows that stay loaded, attack cancel. Plus the Kraken Axe, a frost axe you throw and call back, and bow fixes.",
+    "description": "Combat changes for Valheim: creatures that grow stronger as your world progresses, rare champions with warbands at their backs, smoother weapon handling, and new frost and fire weapons you can throw.",
     "dependencies": [
         "denikson-BepInExPack_Valheim-5.4.2351",
         "ValheimModding-Jotunn-2.30.2"
