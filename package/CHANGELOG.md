@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.3.0
+- **Quivers:** eight of them, one for each biome from the Meadows to the Deep North, each made where its biome's bow is made. Each draws your bow quicker than the last, and from the Swamp on, every arrow carries the quiver's element. With Equipment and Quick Slots, a quiver goes in its own slot and holds its own stacks of arrows. It hangs on the hip, across the back or tilted across the small of the back, in three sizes, and Potato Dye can move it.
+- **Archery:** zoom with right mouse while drawing, with a quiet breath. Press E to let a draw down without shooting. Arrows fly faster and straighter and drop more, and some can be picked up again where they land. Make 20 wooden arrows from 8 wood anywhere. Kick with middle mouse while a bow is out. The arrow shows on the string as you draw, and you stay crouched when you draw crouched.
+- **Takes over from Better Archery.** Remove it: its leather quiver goes with it, so take arrows out of its slots first. Needs Potato Dye 1.1.3 to move the quiver.
+
 ## 1.2.0
 - **Stars follow your progress:** a biome's odds now depend on how many bosses it's behind the furthest one beaten, so the lands you've conquered get more stars and the one you're working on stays close to the game's. Each star past two adds +50% health and +25% damage, less than the game's. Creatures rolled by 1.1.0 get one new roll.
 - **Modifiers from two stars:** a fifth of two-star creatures, 10% more each star. Armored takes 35% less damage (was half), and Splitting happens only once.

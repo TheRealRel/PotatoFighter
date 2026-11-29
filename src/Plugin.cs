@@ -22,10 +22,12 @@ namespace PotatoFighter
     // Optional: so their presence is known when PotatoFighter decides whether its creature levels stand aside.
     [BepInDependency(Creatures.SlsId, BepInDependency.DependencyFlags.SoftDependency)]
     [BepInDependency(Creatures.CllcId, BepInDependency.DependencyFlags.SoftDependency)]
+    // Optional: when Equipment and Quick Slots is installed it loads first, so the quiver and arrow slots can be added to it.
+    [BepInDependency("randyknapp.mods.equipmentandquickslots", BepInDependency.DependencyFlags.SoftDependency)]
     [NetworkCompatibility(CompatibilityLevel.EveryoneMustHaveMod, VersionStrictness.Minor)]
     public class Plugin : BaseUnityPlugin
     {
-        public const string Id = "potato.fighter", Version = "1.2.0";
+        public const string Id = "potato.fighter", Version = "1.3.0";
         // Test builds let every thrown weapon be recalled (the game's spears, modded javelins and throwing axes) so the
         // recall can be tried before PotatoFighter has weapons of its own. Release builds recall only OwnWeapons.
         internal const bool TestBuild = false;
@@ -36,6 +38,7 @@ namespace PotatoFighter
         private const string WeaponSection = "1 - Weapons";
         private const string CombatSection = "2 - Combat";
         private const string CreatureSection = "3 - Creatures";
+        private const string ArcherySection = "4 - Archery";
 
         internal static ManualLogSource Log;
         internal static ConfigEntry<bool> RecallEnabled, RecallPin, Beam, AttackCancelEnabled, KeepFastShots, FastSwapEnabled, FastSwapSprint, FastSwapAttack, CrossbowsStayLoaded;
@@ -45,6 +48,13 @@ namespace PotatoFighter
         internal static ConfigEntry<bool> RecallStamina, CreatureLevels;
         internal static ConfigEntry<int> CreatureMaxStars, CreatureStarChance, CreatureModifierChance, OffspringModifierChance, ChampionChance, ChampionBandSmallest, ChampionBandLargest;
         internal static ConfigEntry<bool> ChampionsOn, ChampionEffects, ChampionBands;
+        internal static ConfigEntry<QuiverPlace> QuiverPlacement;
+        internal static ConfigEntry<QuiverSizeChoice> QuiverSize;
+        internal static ConfigEntry<bool> BowZoom, BowZoomBreath, BowDrawCancel, ArrowPickup, WoodenArrowsAnywhere, BowKick, NockedArrow, CrouchDraw;
+        internal static ConfigEntry<KeyCode> BowZoomKey, BowDrawCancelKey;
+        internal static ConfigEntry<float> BowZoomStrength;
+        internal static ConfigEntry<int> ArrowSpeed, ArrowDrop;
+        internal static ConfigEntry<string> ArrowPickupChances;
         internal const float RecallStaminaCost = 15f;   // at skill 0; less with skill, free at 100
 
         private void Awake()
@@ -98,15 +108,42 @@ namespace PotatoFighter
                 new ConfigDescription("The fewest monsters in a champion's warband, not counting the champion. Set by the server.", new AcceptableValueRange<int>(0, 8), serverSet));
             ChampionBandLargest = Config.Bind(CreatureSection, "Champion warband largest", 4,
                 new ConfigDescription("The most monsters in a champion's warband, not counting the champion. Set by the server.", new AcceptableValueRange<int>(0, 8), serverSet));
+            QuiverPlacement = Config.Bind(ArcherySection, "Quiver place", QuiverPlace.Hip,
+                "Where your worn quiver hangs: Hip (on the right hip from the belt), Back (across the back), LowerBack (tilted across the small of the back) or Hidden (not shown). Other players see it where you put it.");
+            QuiverSize = Config.Bind(ArcherySection, "Quiver size", QuiverSizeChoice.Whole,
+                "Your quiver's size: Half, ThreeQuarters or Whole (about 60 cm long). Other players see it at the size you pick.");
+            BowZoom = Config.Bind(ArcherySection, "Bow zoom", true,
+                "Holding Bow zoom key while drawing a bow zooms in, further the longer you draw (as fast as a full draw, quicker with Bows skill). Let go of the arrow with the key still held and the zoom stays for up to 2 seconds for the next shot. While drawing, the key no longer raises the bow to block.");
+            BowZoomKey = Config.Bind(ArcherySection, "Bow zoom key", KeyCode.Mouse1, "The key held to zoom while drawing. Mouse1 is the right mouse button.");
+            BowZoomStrength = Config.Bind(ArcherySection, "Bow zoom strength", 2f,
+                new ConfigDescription("How far the zoom goes: 2 shows things twice as large.", new AcceptableValueRange<float>(1.25f, 4f)));
+            BowZoomBreath = Config.Bind(ArcherySection, "Bow zoom breath", true, "A quiet breath in when the zoom starts and out when it ends.");
+            BowDrawCancel = Config.Bind(ArcherySection, "Bow draw cancel", true,
+                "Pressing Bow draw cancel key while drawing lets the draw down without shooting; no arrow is used. Let go of the attack button to draw again.");
+            BowDrawCancelKey = Config.Bind(ArcherySection, "Bow draw cancel key", KeyCode.E, "The key that cancels a bow draw.");
+            ArrowSpeed = Config.Bind(ArcherySection, "Arrow speed", 70,
+                new ConfigDescription("Speed of your bow arrows at full draw, in metres a second (the arrow's own speed is added on top). Arrows also fly without spread, leave from the bow hand and are aimed a touch high. 0: the game's own speed, spread and aim. Set by the server.", new AcceptableValueRange<int>(0, 150), serverSet));
+            ArrowDrop = Config.Bind(ArcherySection, "Arrow drop", 15,
+                new ConfigDescription("How fast your bow arrows fall, in metres a second per second. 0: the game's own. Set by the server.", new AcceptableValueRange<int>(0, 40), serverSet));
+            ArrowPickup = Config.Bind(ArcherySection, "Arrow pickup", true,
+                new ConfigDescription("A shot arrow or bolt can come back: by the odds in Arrow pickup chances it drops where it strikes, to be picked up again. One that won't come back stays stuck for a minute, darkened. Set by the server.", null, serverSet));
+            ArrowPickupChances = Config.Bind(ArcherySection, "Arrow pickup chances",
+                "ArrowWood=0.2;ArrowFlint=0.3;ArrowBronze=0.5;ArrowIron=0.7;ArrowObsidian=0.7;ArrowNeedle=0.1;ArrowFire=0;ArrowPoison=0.7>ArrowObsidian;ArrowSilver=0.5;ArrowFrost=0.7>ArrowObsidian;ArrowCarapace=0.7;ArrowCharred=0.7;BoltBone=0.3;BoltIron=0.5;BoltBlackmetal=0.7;BoltCarapace=0.7;BoltCharred=0.7",
+                new ConfigDescription("For each arrow or bolt, its chance from 0 to 1 of coming back, split by semicolons. After a > comes the item that comes back instead (a poison arrow comes back as an obsidian one). Ammo not listed never comes back. Set by the server.", null, serverSet));
+            WoodenArrowsAnywhere = Config.Bind(ArcherySection, "Wooden arrows anywhere", true,
+                new ConfigDescription("20 wooden arrows can be made from 8 wood without a workbench, in 7 seconds. Set by the server.", null, serverSet));
+            BowKick = Config.Bind(ArcherySection, "Bow kick", true, "The secondary attack button (middle mouse) with a bow out kicks, as you would unarmed, when you aren't drawing.");
+            NockedArrow = Config.Bind(ArcherySection, "Nocked arrow", true, "Show the arrow on the string while you draw. Only you see it.");
+            CrouchDraw = Config.Bind(ArcherySection, "Crouch draw", true, "Drawing a bow while crouched keeps you crouched, with the bow raised.");
             if (!hadCancel) CarryOverFromTweaks();
 
             harmony = new Harmony(Id);
             var nested = typeof(Recall).GetNestedTypes(AccessTools.all).Concat(typeof(Flight).GetNestedTypes(AccessTools.all))
-                .Concat(typeof(AttackCancel).GetNestedTypes(AccessTools.all)).Concat(typeof(FastSwap).GetNestedTypes(AccessTools.all)).Concat(typeof(EpicLootThrowable).GetNestedTypes(AccessTools.all)).Concat(typeof(KrakenAxe).GetNestedTypes(AccessTools.all)).Concat(typeof(RageOfHanaq).GetNestedTypes(AccessTools.all)).Concat(typeof(ThrymsPair).GetNestedTypes(AccessTools.all)).Concat(typeof(LevelRequirements).GetNestedTypes(AccessTools.all)).Concat(typeof(LevelDamage).GetNestedTypes(AccessTools.all)).Concat(typeof(CrossbowLoad).GetNestedTypes(AccessTools.all));
+                .Concat(typeof(AttackCancel).GetNestedTypes(AccessTools.all)).Concat(typeof(FastSwap).GetNestedTypes(AccessTools.all)).Concat(typeof(EpicLootThrowable).GetNestedTypes(AccessTools.all)).Concat(typeof(KrakenAxe).GetNestedTypes(AccessTools.all)).Concat(typeof(RageOfHanaq).GetNestedTypes(AccessTools.all)).Concat(typeof(ThrymsPair).GetNestedTypes(AccessTools.all)).Concat(typeof(LevelRequirements).GetNestedTypes(AccessTools.all)).Concat(typeof(LevelDamage).GetNestedTypes(AccessTools.all)).Concat(typeof(CrossbowLoad).GetNestedTypes(AccessTools.all)).Concat(typeof(Quivers).GetNestedTypes(AccessTools.all)).Concat(typeof(Archery).GetNestedTypes(AccessTools.all));
             if (Creatures.StandAside) Log.LogWarning("StarLevelSystem or Creature Level and Loot Control is installed, so PotatoFighter's creature levels stay off. Remove it to use them.");
             else nested = nested.Concat(typeof(Creatures).GetNestedTypes(AccessTools.all)).Concat(typeof(CreatureHud).GetNestedTypes(AccessTools.all)).Concat(typeof(Champions).GetNestedTypes(AccessTools.all)).Concat(typeof(ChampionFx).GetNestedTypes(AccessTools.all)).Concat(typeof(ChampionBody).GetNestedTypes(AccessTools.all)).Concat(typeof(Bands).GetNestedTypes(AccessTools.all));
             foreach (var type in nested) Patch(type);
-            foreach (var type in new[] { typeof(Probe), typeof(BowRelease), typeof(QueuedBowRelease), typeof(TripleShotCancel) }) Patch(type);
+            foreach (var type in new[] { typeof(Probe), typeof(BowRelease), typeof(QueuedBowRelease), typeof(TripleShotCancel), typeof(QuiverSlotLabels) }) Patch(type);
             // Epic Loot may have set its effect list up before this patch was in place.
             try { EpicLootThrowable.NoThrowableRoll.Exclude(); } catch (Exception e) { Log.LogWarning($"Couldn't keep Throwable off the Kraken Axe: {e.Message}"); }
             gameObject.AddComponent<Recall>();
@@ -115,6 +152,8 @@ namespace PotatoFighter
             KrakenAxe.Register();
             RageOfHanaq.Register();
             ThrymsPair.Register();
+            Quivers.Register();
+            Archery.Register();
         }
 
         private Harmony harmony;

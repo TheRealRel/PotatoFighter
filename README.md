@@ -1,4 +1,4 @@
-Combat changes for Valheim. Creatures spawn with more stars in the lands you've already conquered, up to five, and some carry a modifier you can read from their coloured name. Now and then a champion turns up: a named Greydwarf or Troll with a body of its own, an element and a warband of monsters at its back. Weapon switches no longer slow you to a walk, a loaded crossbow stays loaded, blocking cancels an attack mid-swing, and a few bow fixes round it out. At the bottom are PotatoFighter's own weapons: the Kraken Axe, Rage of Hanaq and Thrym's Pair.
+Combat changes for Valheim. Creatures spawn with more stars in the lands you've already conquered, up to five, and some carry a modifier you can read from their coloured name. Now and then a champion turns up: a named Greydwarf or Troll with a body of its own, an element and a warband of monsters at its back. Weapon switches no longer slow you to a walk, a loaded crossbow stays loaded, blocking cancels an attack mid-swing, and a few bow fixes round it out. Archers get eight quivers, a zoom, arrows that fly true and can be picked up again, and a kick. At the bottom are PotatoFighter's own weapons: the Kraken Axe, Rage of Hanaq and Thrym's Pair.
 
 ![](https://raw.githubusercontent.com/TheRealRel/PotatoFighter/main/docs/images/icon-stars.png)
 
@@ -51,53 +51,59 @@ Creature levels stay off by themselves while StarLevelSystem or Creature Level a
 
 If you had Potato Tweaks before, PotatoFighter takes over your attack cancel and bow choices from its settings the first time it starts.
 
+![](https://raw.githubusercontent.com/TheRealRel/PotatoFighter/main/docs/images/icon-bow.png)
+
+**Eight quivers, one for each biome from the Meadows to the Deep North.** Each is made where that biome's bow is made, and each draws your bow quicker than the last. The first three:
+
+| Quiver | Draw | Arrows | Perk |
+|---|---|---|---|
+| Hunter's Quiver (Meadows) | 5% quicker | 3 stacks | |
+| Greywood Quiver (Black Forest) | 6.25% quicker | 3 stacks | |
+| Bog Quiver (Swamp) | 7.5% quicker | 3 stacks | +8 poison on every arrow |
+
+The other five are yours to find, each with an element of its own and, further on, a perk to go with it.
+
+Right-click a quiver to put it on. With Equipment and Quick Slots it goes in a quiver slot, and the arrow slots next to it hold its stacks; without it, the best quiver you carry counts as worn. It hangs on the right hip, across the back, or tilted across the small of the back, in three sizes, and other players see it where you put it. With Potato Dye you can nudge it into place.
+
+![The quivers](https://raw.githubusercontent.com/TheRealRel/PotatoFighter/main/docs/images/quivers.jpg)
+
+**Better archery.** Hold right mouse while drawing to zoom in, with a quiet breath as you settle; let the arrow go with it still held and the zoom stays for the next shot. Press E to let a draw down without shooting, and no arrow is used. Arrows fly faster and straighter and drop a little more, so aim a touch high far out. Some arrows can be picked up again where they land, by how sturdy they are; the rest stay stuck for a minute, darkened. You can make 20 wooden arrows from 8 wood anywhere. With a bow out, middle mouse kicks. The arrow shows on the string as you draw, and drawing while crouched keeps you crouched.
+
+PotatoFighter takes over from Better Archery, so remove it. Its leather quiver goes with it: take your arrows out of its slots first.
+
 ![](https://raw.githubusercontent.com/TheRealRel/PotatoFighter/main/docs/images/icon-axe-front.png) ![](https://raw.githubusercontent.com/TheRealRel/PotatoFighter/main/docs/images/icon-axe-turned.png) ![](https://raw.githubusercontent.com/TheRealRel/PotatoFighter/main/docs/images/icon-axe-back.png)
 
-**The Kraken Axe is a one-handed frost axe that always comes back.** It swings with the game's own axe attacks and fells trees. Middle mouse throws it in a straight, spinning line, and it hits whatever it meets. With your hand empty, press middle mouse again and it turns in the air, or lifts off the ground, and flies back to your hand, hitting enemies on the way. If it flies about 55 metres without hitting anything, it turns round by itself.
+**The Kraken Axe** is a frost axe that always comes back.
 
-![Throwing the Kraken Axe out over the sea and catching it on the way back](https://raw.githubusercontent.com/TheRealRel/PotatoFighter/main/docs/images/catch.gif)
-
-**Shift and middle mouse is the overhead chop.** Where it lands, the ice bursts: one blast of frost about three metres around, which slows what it hits. The chop costs less stamina as your Axes skill grows.
-
-![The ice burst from the overhead chop](https://raw.githubusercontent.com/TheRealRel/PotatoFighter/main/docs/images/ice-burst.gif)
-
-It's made from Mountains materials, and its later upgrades need materials from the Deep North. The frost in its grooves glows softly; with Potato Tweaks installed, the glow follows its "Upgrade glow" settings. An Epic Loot enchantment stays on it through every throw, and Epic Loot's Throwable isn't offered for it, since it already throws.
+![The Kraken Axe](https://raw.githubusercontent.com/TheRealRel/PotatoFighter/main/docs/images/kraken-axe.jpg)
 
 ![](https://raw.githubusercontent.com/TheRealRel/PotatoFighter/main/docs/images/icon-hanaq-front.png) ![](https://raw.githubusercontent.com/TheRealRel/PotatoFighter/main/docs/images/icon-hanaq-turned.png) ![](https://raw.githubusercontent.com/TheRealRel/PotatoFighter/main/docs/images/icon-hanaq-back.png)
 
-**Rage of Hanaq is a spear of black stone with fire still burning in its cracks.** It pokes with the game's own spear attacks. Middle mouse throws it point first, and once your hand is empty, middle mouse calls it back, as with the Kraken Axe.
-
-**Hold Shift and middle mouse and it breathes fire.** A straight jet of flame runs from its tip toward where you aim, about 8 metres out and further once it's upgraded, burning whatever it touches. The jet runs on eitr, not stamina: a little to start and a little more each second, less as your Spears skill grows.
+**Rage of Hanaq** is a spear of black stone with fire still burning in its cracks.
 
 ![Rage of Hanaq in the swamp at dusk](https://raw.githubusercontent.com/TheRealRel/PotatoFighter/main/docs/images/rage-of-hanaq.jpg)
 
-It's made from Swamp materials, and its last upgrade needs materials from the Ashlands.
-
 ![](https://raw.githubusercontent.com/TheRealRel/PotatoFighter/main/docs/images/icon-thrym-front.png) ![](https://raw.githubusercontent.com/TheRealRel/PotatoFighter/main/docs/images/icon-thrym-turned.png) ![](https://raw.githubusercontent.com/TheRealRel/PotatoFighter/main/docs/images/icon-thrym-back.png)
 
-**Thrym's Pair is a frost axe and a warhammer, one for each hand.** They fight with the game's own dual-axe stance and its four-swing chain. The axe cuts and trains Axes, the hammer crushes and trains Clubs, and both bite with frost, with a cold mist hanging around their heads.
-
-**Both of them throw, and both come back by themselves.** Middle mouse throws the axe, Shift and middle mouse the hammer. Each flies straight back to its hand the moment it hits something or its flight runs out, so there's nothing to call. You can throw one while the other is still out. Alt and middle mouse is a leap that strikes with both.
+**Thrym's Pair** is a frost axe and a warhammer, one for each hand.
 
 ![Thrym's Pair in the snow](https://raw.githubusercontent.com/TheRealRel/PotatoFighter/main/docs/images/thryms-pair.jpg)
 
-It's made from Mountains materials, and its later upgrades need materials from the Deep North. Put away, the two hang at your hips.
-
-**Calling a weapon back** costs a little stamina: 15 at skill 0 in the weapon's own skill, less as the skill grows, nothing at 100. A Kraken Axe or Rage of Hanaq lying on the ground has a beam of light over it and a pin on your map until it's back in your hand, and it's remembered through a relog. It only answers when it's nearby, in the part of the world that's loaded around you.
+The rest is for you to find out.
 
 ## Settings
 
-Under PotatoFighter in Configuration Manager, in three sections. The ones marked server are set by the server and sent to every player.
+Under PotatoFighter in Configuration Manager, in four sections. The ones marked server are set by the server and sent to every player.
 
 | Setting | Default | What it does |
 |---|---|---|
 | **1 - Weapons** | | |
-| Weapon recall (server) | On | Middle mouse calls a thrown Kraken Axe or Rage of Hanaq back while the hand it was thrown from is empty. |
+| Weapon recall (server) | On | Middle mouse calls a thrown weapon back while the hand it was thrown from is empty. |
 | Recall uses stamina (server) | On | The call costs stamina: 15 at skill 0 in the weapon's own skill, less with skill, nothing at 100. Off: free. |
 | Recall map pin | On | A thrown weapon has a pin on the map until it's back in your hands. |
 | Light beam | On | A beam of light over a thrown weapon lying on the ground. |
 | Light beam color | Gold | The beam's colour. Its alpha is how strong the beam is at the bottom. |
-| Explosion size (server) | 100 | The size of every PotatoFighter weapon's explosions, in percent of their own size (50-200). At 100 the Kraken Axe's ice burst reaches 2.9 m. |
+| Explosion size (server) | 100 | The size of every PotatoFighter weapon's explosions, in percent of their own size (50-200). |
 | **2 - Combat** | | |
 | Attack cancel (server) | On | Block cancels an attack's windup or recovery. |
 | Keep fast bow shots | On | A fully drawn arrow let go too early waits and flies as soon as the bow can fire. |
@@ -118,9 +124,26 @@ Under PotatoFighter in Configuration Manager, in three sections. The ones marked
 | Champion warbands (server) | On | A champion spawns with a warband of monsters from its biome. |
 | Champion warband smallest (server) | 2 | The fewest monsters in a warband, not counting the champion (0-8). |
 | Champion warband largest (server) | 4 | The most monsters in a warband, not counting the champion (0-8). |
+| **4 - Archery** | | |
+| Quiver place | Hip | Where your quiver hangs: Hip, Back, LowerBack or Hidden. |
+| Quiver size | Whole | Half, ThreeQuarters or Whole (about 60 cm long). |
+| Bow zoom | On | Holding Bow zoom key while drawing zooms in. |
+| Bow zoom key | Mouse1 | The key held to zoom (Mouse1 is right mouse). While drawing, it no longer raises the bow to block. |
+| Bow zoom strength | 2 | How far the zoom goes (1.25-4). |
+| Bow zoom breath | On | A quiet breath in and out with the zoom. |
+| Bow draw cancel | On | Bow draw cancel key lets a draw down without shooting. |
+| Bow draw cancel key | E | The key that cancels a draw. |
+| Arrow speed (server) | 70 | Bow arrows' speed at full draw, in m/s (0-150). They fly without spread and leave from the bow hand. 0: the game's own. |
+| Arrow drop (server) | 15 | How fast bow arrows fall (0-40). 0: the game's own. |
+| Arrow pickup (server) | On | Shot arrows and bolts can come back, by the odds in Arrow pickup chances. |
+| Arrow pickup chances (server) | List | Each ammo's chance from 0 to 1, split by semicolons. After a > comes what comes back instead. |
+| Wooden arrows anywhere (server) | On | 20 wooden arrows from 8 wood without a workbench. |
+| Bow kick | On | Middle mouse with a bow out kicks. |
+| Nocked arrow | On | The arrow shows on the string as you draw. Only you see it. |
+| Crouch draw | On | Drawing crouched keeps you crouched. |
 
 Bug reports go to [GitHub Issues](https://github.com/TheRealRel/PotatoFighter/issues), where the source lives too. Questions are welcome on Discord: [relanebeis](https://discord.com/users/373574370267889674).
 
-Every player and the server need PotatoFighter, along with [BepInExPack Valheim](https://thunderstore.io/c/valheim/p/denikson/BepInExPack_Valheim/) and [Jötunn](https://thunderstore.io/c/valheim/p/ValheimModding/Jotunn/). Attack cancel and the bow fix are adapted from EpicLoot Progression Fix (MIT).
+Every player and the server need PotatoFighter, along with [BepInExPack Valheim](https://thunderstore.io/c/valheim/p/denikson/BepInExPack_Valheim/) and [Jötunn](https://thunderstore.io/c/valheim/p/ValheimModding/Jotunn/). Attack cancel and the bow fix are adapted from EpicLoot Progression Fix (MIT). The archery is written to play the way Better Archery did; the breath in is "083571_inhale" from Pixabay (Pixabay Content License).
 
-The code is under the MIT License. The models and textures of the Kraken Axe, Rage of Hanaq, Thrym's Pair and the champions, the icon, page icons and screenshots are © TheRealRel under [CC BY-NC 4.0](https://creativecommons.org/licenses/by-nc/4.0/): free to share and adapt with credit, but not for commercial use. See LICENSE for the details.
+The code is under the MIT License. The models and textures of the Kraken Axe, Rage of Hanaq, Thrym's Pair, the champions and the quivers, the icon, page icons and screenshots are © TheRealRel under [CC BY-NC 4.0](https://creativecommons.org/licenses/by-nc/4.0/): free to share and adapt with credit, but not for commercial use. See LICENSE for the details.

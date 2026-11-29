@@ -1,8 +1,8 @@
 {
     "name": "PotatoFighter",
-    "version_number": "1.2.0",
+    "version_number": "1.3.0",
     "website_url": "https://github.com/TheRealRel/PotatoFighter",
-    "description": "Combat changes for Valheim: creatures that grow stronger as your world progresses, rare champions with warbands at their backs, smoother weapon handling, and new frost and fire weapons you can throw.",
+    "description": "Combat for Valheim: creatures that grow stronger as your world progresses, champions with warbands, smoother weapon handling, eight quivers, better archery, and frost and fire weapons you can throw.",
     "dependencies": [
         "denikson-BepInExPack_Valheim-5.4.2351",
         "ValheimModding-Jotunn-2.30.2"
