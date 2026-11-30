@@ -51,7 +51,7 @@ Creature levels stay off by themselves while StarLevelSystem or Creature Level a
 
 If you had Potato Tweaks before, PotatoFighter takes over your attack cancel and bow choices from its settings the first time it starts.
 
-![](https://raw.githubusercontent.com/TheRealRel/PotatoFighter/main/docs/images/icon-bow.png)
+![](https://raw.githubusercontent.com/TheRealRel/PotatoFighter/main/docs/images/icon-quiver-meadows.png) ![](https://raw.githubusercontent.com/TheRealRel/PotatoFighter/main/docs/images/icon-quiver-blackforest.png) ![](https://raw.githubusercontent.com/TheRealRel/PotatoFighter/main/docs/images/icon-quiver-swamp.png)
 
 **Eight quivers, one for each biome from the Meadows to the Deep North.** Each is made where that biome's bow is made, and each draws your bow quicker than the last. The first three:
 

@@ -1,5 +1,8 @@
 # Changelog
 
+## 1.3.1
+- The page shows the quivers above their part, where a second bow stood. Nothing in the game changes.
+
 ## 1.3.0
 - **Quivers:** eight of them, one for each biome from the Meadows to the Deep North, each made where its biome's bow is made. Each draws your bow quicker than the last, and from the Swamp on, every arrow carries the quiver's element. With Equipment and Quick Slots, a quiver goes in its own slot and holds its own stacks of arrows. It hangs on the hip, across the back or tilted across the small of the back, in three sizes, and Potato Dye can move it.
 - **Archery:** zoom with right mouse while drawing, with a quiet breath. Press E to let a draw down without shooting. Arrows fly faster and straighter and drop more, and some can be picked up again where they land. Make 20 wooden arrows from 8 wood anywhere. Kick with middle mouse while a bow is out. The arrow shows on the string as you draw, and you stay crouched when you draw crouched.
